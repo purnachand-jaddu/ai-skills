@@ -49,7 +49,7 @@ snapshot=$(jq -n --argjson mr "$mr" --argjson threads "$threads" --argjson pipel
       new_note_count: ([$threads[] | .notes[] | select(.id > $last_note)] | length)
     }
   }')
-jq -n --argjson s "$snapshot" --argjson threads "$threads" '{sha: $s.mr.sha, pipeline_id: $s.pipeline.id, pipeline_status: $s.pipeline.status,
+jq -n --argjson s "$snapshot" --argjson threads "$threads" '{sha: $s.mr.sha, mr_state: $s.mr.state, has_conflicts: $s.mr.has_conflicts, unresolved_threads: ($s.threads.unresolved | length), pipeline_id: $s.pipeline.id, pipeline_status: $s.pipeline.status,
   last_note_id: ([$threads[] | .notes[] | .id] | max // 0), draft_reason: null, checked_at: (now | todate)}' > "$state.tmp"
 # Keep fields the skill writes (draft_reason, review, ticket) across runs; fresh snapshot fields win.
 jq -s '.[1] + .[0] + {draft_reason: (.[1].draft_reason // null)}' "$state.tmp" <(print -r -- "$prev") > "$state" && rm -f "$state.tmp"

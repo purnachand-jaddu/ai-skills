@@ -86,7 +86,8 @@ If that command reports the message as not started, it was still delivered; do n
 Create `~/.agent-sessions/<feature>/` before the first task.
 
 **Long-running helpers** (a `monitor` looping on an MR) take no envelope: their
-first message is the skill's own `/loop` command naming the caller (`self()`).
+first message is the skill's own tick command naming the caller (`self()`),
+e.g. pr-monitor's `/pr-monitor <url> — monitor tick: …`.
 They send one-line reports prefixed `<subject> event:`; any file they point to is
 theirs (pr-monitor's lives in `~/.pr-monitor/`). `collect()` relays each event to
 the user. They are the one exception to "do not start other agents": a monitor

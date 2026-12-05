@@ -21,7 +21,7 @@ description: >-
   PR", "pr-monitor", "tell me if CI or review comments need attention", "rebase
   with main", "pull changes from main", "fix the merge conflicts", "first MR is
   merged, update the second", "this is merged, remove the worktree", or runs it
-  under /loop to poll an MR. Never merges, resolves threads or replies; pushes only a
+  to poll an MR. Never merges, resolves threads or replies; pushes only a
   feature branch: a merge of the target, or a sync when asked.
 ---
 
@@ -38,10 +38,12 @@ ready again. Fixing is `pr-takeover`'s job.
 - **A watch** ("monitor this PR", or started by `pr-raise` / `pr-takeover`): in a
   **monitor helper**, so polling never fills the user's session. Load
   `session-manager` and `start` one:
-  - name `mr-<iid>-monitor`, role `monitor`, agent `claude`, labels
+  - name `mr-<iid>-monitor`, role `monitor`, agent `claude-haiku` (Haiku: a
+    watch is mostly polling; each new head's review still runs on `claude` in
+    diff-review's reviewer), labels
     `pair.feature=mr-<iid>`, cwd the repo checkout (a trusted folder, or the
     first message never arrives);
-  - first message: `/loop pr-monitor <mr-url> — monitor tick: you are the monitor helper; run a check now, then schedule the next; report events to <session-manager self()>; answer user questions on what from the code, forward why to the caller`;
+  - first message: `/pr-monitor <mr-url> — monitor tick: you are the monitor helper; run a check now, then wait for the next change; report events to <session-manager self()>; answer user questions on what from the code, forward why to the caller`;
   - one monitor per MR: if `status(mr-<iid>)` shows `mr-<iid>-monitor` live,
     reuse it and say so;
   - first run "Catch-up" below, so an MR that merged while nothing watched it
@@ -56,10 +58,10 @@ ready again. Fixing is `pr-takeover`'s job.
     thread where they asked;
   - it is a child of the calling session and ends with it.
 - **When you are the monitor helper** (your first message says so): every
-  `/loop` firing and every nudge is a check, never an echo to ignore: run the
-  snapshot first, and end the turn with `ScheduleWakeup` (same prompt, as
-  above) unless the MR merged or closed. A turn with no tool call ends the loop
-  for good. Never ask for more than 900 s: longer wakeups are often dropped. On
+  tick, waiter exit and nudge is a check, never an echo to ignore: run the
+  snapshot first, and end the turn by starting the waiter (see "Watching over
+  time") unless the MR merged or closed. A turn that ends with no waiter
+  running ends the watch until the heartbeat resends the tick. On
   your first run, set `watched_by` in the state file to `{name, thread, caller,
   cwd, url}` (your name, your `$SM self` address on t3 and none elsewhere, the
   caller's address from your first message, the repo checkout, the MR URL); on t3, also call
@@ -110,7 +112,7 @@ ready again. Fixing is `pr-takeover`'s job.
   `report_command` (on t3 `t3 thread send <caller>`); tell the user it was
   forwarded, and never guess the author's reasons. A `mr-<iid> answer:` from
   the caller: show it to the user, forward nothing. Either way end the turn
-  with `ScheduleWakeup` (the /loop prompt, not the question), or the loop
+  by starting the waiter again (it replaces the running one), or the watch
   ends. With `final_event_at` set the caller has let you go: don't forward;
   tell the user to ask in the caller's thread (`watched_by.caller`), then settle.
 
@@ -132,7 +134,9 @@ ready again. Fixing is `pr-takeover`'s job.
   user undrafts it or asks you to.
 - **Verify before you count.** A comment, red job or coverage dip is a signal,
   not a verdict: read the code, the log, the numbers. Only a verified problem
-  drafts the MR.
+  drafts the MR. Still unsure after reading (is the comment right, is the red
+  job a flake): count it valid and say you weren't sure. A wrong Draft is
+  undone; a missed one can merge.
 - Read-only on the working tree unless asked for fixes: run checks in the
   existing checkout or a scratch worktree, never switch the user's branch.
 
@@ -385,23 +389,44 @@ MR's monitor handles it ("Stacked on a merged parent"); with no monitor on it, o
 
 ## Watching over time
 
-A watch is the monitor helper running `/loop pr-monitor` (self-paced) in its own
-pane; see "Where it runs". Pace:
+A watch is the monitor helper in its own pane (see "Where it runs"), woken by
+a script, not a timer: between checks no model runs. At the end of each check,
+start the waiter as a background command (Bash `run_in_background`, timeout
+the wait plus 300 s):
 
-- pipeline running or pending: check again in about 5-10 minutes;
-- a review batch still open: about 10 minutes;
-- looks ready (green or no CI configured, no valid issues) or approved: about
-  5 minutes for the first hour after it turns ready, since a merge usually comes
-  next, then 15;
-- idle, waiting on reviewers: 15 minutes (900 s), the longest wait. Wakeups of
-  1800 s fired 1 time in 8 on the user's monitors; 300–1200 s always fired.
-- when the MR is merged or closed, sync the ticket one last time (done on a
-  merge to main), send the final event, then stop the loop and settle the
-  thread (see "Where it runs").
+```bash
+~/.claude/skills/pr-monitor/scripts/wait-for-change.sh <iid|url> [seconds]
+```
 
-The self-paced wakeup lives in the helper's process: if the harness ends the
-process, a wakeup is dropped, or a turn hangs on API errors, the next check is
-lost and the loop sends nothing. The heartbeat below resends it. On t3 the
+It polls the MR every 60 s (`WAIT_POLL_SECONDS`) against the state file the
+snapshot just wrote, and exits with one JSON line, which wakes you:
+
+- `{"wake":"change","changed":[...]}`: a new head, a new human note, a
+  thread resolved or reopened, a pipeline that finished, conflicts, or merged
+  or closed; run a check;
+- `{"wake":"deadline"}`: nothing changed in `seconds`; run a check anyway (a
+  failed job in a still-running pipeline, a Draft toggled by hand);
+- `{"wake":"replaced"}`: a newer waiter for this MR took over (each start
+  replaces the running one, an orphan of a restarted helper included); end
+  the turn, the newer one will wake you;
+- `{"wake":"error",...}`: glab failed on 5 polls in a row, or couldn't read
+  the MR at all; run a check, and report stuck if it fails too.
+
+The waiter reads GitLab only. On GitHub, and for the next wait after an
+`error` (restarting it at once would wake you in a loop), wait with a
+background `sleep 900` instead: the same timeout rules, and its exit is the
+next check.
+
+Wait: 600 s while a review batch is open (it settles after 10 quiet minutes),
+otherwise the default 3600 s. A pipeline that finishes, a merge and a new
+comment wake you at once, so a ready MR needs no shorter pace. When the MR is
+merged or closed, sync the ticket one last time (done on a merge to main),
+send the final event, start no waiter, and settle the thread (see "Where it
+runs").
+
+The waiter lives in the helper's process: if the harness ends the process or a
+turn hangs on API errors, the next check is lost and the watch sends nothing.
+The heartbeat below resends the tick. On t3 the
 `watch_pull_request` watch survives that and wakes the thread on checks,
 comments, reviews and conflicts, but not on a merge. Catch-up covers the merge.
 Don't count on T3 settling a linked thread when its PR merges: that is the
@@ -420,7 +445,8 @@ One JSON line per MR (GitLab only); `--sync` runs ticket-manager's **Sync** for
 each ticket not already synced to the final state. Run "Close-out" for each
 merged or closed line.
 A line with `"loop": "stale"` is a watched MR (`watched_by` set), still open,
-whose monitor hasn't checked in 30 minutes: its loop died or hung. The
+whose monitor hasn't checked in or polled (`<watch>.waiting`) for 30 minutes:
+its loop died or hung. The
 heartbeat resends the tick on its own (`--restart`); in a session, resend it
 only for monitors whose `watched_by.caller` is your `$SM self`, and leave the
 rest. A monitor `$SM status` no longer lists: offer the user a new watch, never

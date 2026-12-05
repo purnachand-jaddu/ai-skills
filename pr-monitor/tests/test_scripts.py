@@ -1,0 +1,178 @@
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+# Stands in for glab: answers from files in $FAKE_GLAB, fails `api` calls while $FAKE_GLAB/fail exists.
+FAKE_GLAB = """#!/usr/bin/env bash
+d=$FAKE_GLAB
+case "$*" in
+  "mr view"*) cat "$d/mr.json" ;;
+  *) echo "$*" >> "$d/calls"; [[ -f $d/fail ]] && exit 1
+     case "${!#}" in
+       */discussions*) cat "$d/discussions.json" ;;
+       */merge_requests/*) cat "$d/mr.json" ;;
+       *) echo '[]' ;;
+     esac ;;
+esac
+"""
+
+
+def mr(**kw):
+    base = {"project_id": 7, "iid": 42, "sha": "aaa", "state": "opened", "has_conflicts": False,
+            "target_branch": "main", "head_pipeline": {"id": 1, "status": "success"}}
+    return {**base, **kw}
+
+
+def discussion(note_id, system=False):
+    return {"id": f"d{note_id}", "notes": [{"id": note_id, "system": system, "author": {"username": "sam"},
+                                             "created_at": "2026-12-05T00:00:00Z", "body": "x"}]}
+
+
+def zsh():
+    return shutil.which("zsh", path=f"{os.environ.get('ZSH_DIR', '')}:{os.environ['PATH']}")
+
+
+class Env:
+    def __init__(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.fake, self.state_dir, bin_dir = self.root / "fake", self.root / "state", self.root / "bin"
+        for d in (self.fake, self.state_dir, bin_dir):
+            d.mkdir()
+        (bin_dir / "glab").write_text(FAKE_GLAB)
+        (bin_dir / "glab").chmod(0o755)
+        self.env = {**os.environ, "FAKE_GLAB": str(self.fake), "PR_MONITOR_DIR": str(self.state_dir),
+                    "PATH": f"{bin_dir}:{os.environ.get('ZSH_DIR', '')}:{os.environ['PATH']}",
+                    "WAIT_POLL_SECONDS": "1"}
+        self.set(mr(), [discussion(10)])
+
+    def set(self, mr_json, discussions):
+        (self.fake / "mr.json").write_text(json.dumps(mr_json))
+        (self.fake / "discussions.json").write_text(json.dumps(discussions))
+
+    def state(self, **kw):
+        base = {"sha": "aaa", "mr_state": "opened", "has_conflicts": False, "pipeline_id": 1,
+                "pipeline_status": "success", "last_note_id": 10}
+        (self.state_dir / "7-42.json").write_text(json.dumps({**base, **kw}))
+
+    def run(self, script, *args, **env):
+        path = SCRIPTS / script
+        # The zsh scripts name /bin/zsh, which Linux may lack; run them through the zsh on PATH.
+        argv = [zsh(), str(path)] if path.read_text().startswith("#!/bin/zsh") else [str(path)]
+        return subprocess.run([*argv, *args], capture_output=True, text=True,
+                              env={**self.env, **env}, timeout=30)
+
+
+class WaitForChangeTest(unittest.TestCase):
+    def setUp(self):
+        self.e = Env()
+        self.e.state()
+
+    def wake(self, *args, **env):
+        out = self.e.run("wait-for-change.sh", "42", *args, **env)
+        return out.returncode, json.loads(out.stdout.strip().splitlines()[-1])
+
+    def test_quiet_mr_waits_until_the_deadline_and_marks_itself_alive(self):
+        self.assertEqual(self.wake("1"), (0, {"wake": "deadline"}))
+        self.assertTrue((self.e.state_dir / "7-42.waiting").exists())
+        self.assertFalse((self.e.state_dir / "7-42.wait.pid").exists())
+
+    def test_takes_an_mr_url(self):
+        out = self.e.run("wait-for-change.sh", "https://gitlab.com/acme/app/-/merge_requests/42", "1")
+        self.assertEqual(json.loads(out.stdout), {"wake": "deadline"})
+        self.assertIn("api --hostname gitlab.com projects/acme%2Fapp/merge_requests/42",
+                      (self.e.fake / "calls").read_text())
+
+    def test_wakes_on_a_new_head(self):
+        self.e.set(mr(sha="bbb"), [discussion(10)])
+        self.assertEqual(self.wake("5"), (0, {"wake": "change", "changed": ["sha"]}))
+
+    def test_wakes_on_a_new_human_note_but_not_a_system_note(self):
+        self.e.set(mr(), [discussion(10), discussion(11, system=True)])
+        self.assertEqual(self.wake("1"), (0, {"wake": "deadline"}))
+        self.e.set(mr(), [discussion(10), discussion(12)])
+        self.assertEqual(self.wake("5"), (0, {"wake": "change", "changed": ["new_note"]}))
+
+    def test_wakes_when_a_pipeline_finishes_not_while_it_runs(self):
+        self.e.set(mr(head_pipeline={"id": 2, "status": "running"}), [discussion(10)])
+        self.assertEqual(self.wake("1"), (0, {"wake": "deadline"}))
+        self.e.set(mr(head_pipeline={"id": 2, "status": "failed"}), [discussion(10)])
+        self.assertEqual(self.wake("5"), (0, {"wake": "change", "changed": ["pipeline"]}))
+
+    def test_wakes_when_a_thread_is_resolved(self):
+        thread = {**discussion(10), "notes": [{**discussion(10)["notes"][0], "resolvable": True, "resolved": False}]}
+        self.e.state(unresolved_threads=1)
+        self.e.set(mr(), [thread])
+        self.assertEqual(self.wake("1"), (0, {"wake": "deadline"}))
+        thread["notes"][0]["resolved"] = True
+        self.e.set(mr(), [thread])
+        self.assertEqual(self.wake("5"), (0, {"wake": "change", "changed": ["threads"]}))
+
+    def test_wakes_on_merge_and_on_conflicts(self):
+        self.e.set(mr(state="merged"), [discussion(10)])
+        self.assertEqual(self.wake("5"), (0, {"wake": "change", "changed": ["state"]}))
+        self.e.set(mr(has_conflicts=True), [discussion(10)])
+        self.assertEqual(self.wake("5"), (0, {"wake": "change", "changed": ["conflicts"]}))
+
+    def test_state_without_mr_state_takes_the_first_poll_as_baseline(self):
+        (self.e.state_dir / "7-42.json").write_text(json.dumps(
+            {"sha": "aaa", "pipeline_id": 1, "pipeline_status": "success", "last_note_id": 10}))
+        self.e.set(mr(state="merged"), [discussion(10)])
+        self.assertEqual(self.wake("1"), (0, {"wake": "deadline"}))
+
+    def test_a_new_waiter_replaces_the_running_one(self):
+        first = subprocess.Popen([str(SCRIPTS / "wait-for-change.sh"), "42", "60"], stdout=subprocess.PIPE,
+                                 text=True, env=self.e.env)
+        lock = self.e.state_dir / "7-42.wait.pid"
+        while not (lock.exists() and lock.read_text().strip() == str(first.pid)):
+            time.sleep(0.1)
+        self.assertEqual(self.wake("1"), (0, {"wake": "deadline"}))
+        out, _ = first.communicate(timeout=10)
+        self.assertEqual(json.loads(out), {"wake": "replaced"})
+
+    def test_a_lock_held_by_another_program_is_left_alone(self):
+        (self.e.state_dir / "7-42.wait.pid").write_text(str(os.getpid()))
+        self.assertEqual(self.wake("1"), (0, {"wake": "deadline"}))
+
+    def test_a_stale_lock_is_taken_over(self):
+        (self.e.state_dir / "7-42.wait.pid").write_text("999999")
+        self.assertEqual(self.wake("1"), (0, {"wake": "deadline"}))
+
+    def test_repeated_glab_failures_wake_with_an_error(self):
+        (self.e.fake / "fail").write_text("")
+        code, out = self.wake("30", WAIT_MAX_ERRORS="2")
+        self.assertEqual((code, out["wake"]), (1, "error"))
+
+    def test_no_state_file_is_an_error(self):
+        (self.e.state_dir / "7-42.json").unlink()
+        code, out = self.wake("1")
+        self.assertEqual((code, out["wake"]), (1, "error"))
+
+
+@unittest.skipUnless(zsh(), "zsh not installed; set ZSH_DIR to a folder holding zsh")
+class ZshScriptsTest(unittest.TestCase):
+    def setUp(self):
+        self.e = Env()
+
+    def test_snapshot_records_mr_state_and_conflicts_for_the_waiter(self):
+        out = self.e.run("mr-snapshot.sh", "42")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        state = json.loads((self.e.state_dir / "7-42.json").read_text())
+        self.assertEqual((state["mr_state"], state["has_conflicts"], state["unresolved_threads"]), ("opened", False, 0))
+
+    def test_a_polling_waiter_keeps_a_watch_from_counting_as_stale(self):
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 7200))
+        self.e.state(checked_at=old, watched_by={"name": "mr-42-monitor"})
+        self.assertIn('"loop":"stale"', self.e.run("stale-watches.sh").stdout)
+        (self.e.state_dir / "7-42.waiting").touch()
+        self.assertEqual(self.e.run("stale-watches.sh").stdout, "")
+
+
+if __name__ == "__main__":
+    unittest.main()

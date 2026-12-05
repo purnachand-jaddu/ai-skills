@@ -1,5 +1,5 @@
 #!/bin/zsh
-# stale-watches.sh [--sync] [--restart] | --mark <project>-<iid>: lists watched GitLab MRs that merged or closed and aren't closed out, and open watched ones (watched_by) unchecked for LOOP_STALE_SECONDS; --sync syncs tickets; --restart resends the tick to a stale monitor on t3; --mark closes one out.
+# stale-watches.sh [--sync] [--restart] | --mark <project>-<iid>: lists watched GitLab MRs that merged or closed and aren't closed out, and open watched ones (watched_by) neither checked nor waiting for LOOP_STALE_SECONDS; --sync syncs tickets; --restart resends the tick to a stale monitor on t3; --mark closes one out.
 set -euo pipefail
 STATE_DIR=${PR_MONITOR_DIR:-$HOME/.pr-monitor}
 STALE_SECONDS=${STALE_SECONDS:-0}
@@ -18,7 +18,7 @@ for a in "$@"; do [[ $a == --sync ]] && sync=1; [[ $a == --restart ]] && restart
 now=$(date -u +%s)
 to_epoch() { date -j -u -f %FT%TZ "$1" +%s 2>/dev/null || date -u -d "$1" +%s; }
 
-# Resends the /loop tick to the monitor thread in watched_by, at most once per LOOP_STALE_SECONDS.
+# Resends the monitor tick to the monitor thread in watched_by, at most once per LOOP_STALE_SECONDS.
 restart_loop() {
   local f=$1 thread caller url last
   thread=$(jq -r '.watched_by.thread? // empty' "$f"); caller=$(jq -r '.watched_by.caller? // empty' "$f"); url=$(jq -r '.watched_by.url? // empty' "$f")
@@ -26,7 +26,7 @@ restart_loop() {
   last=$(jq -r '.restarted_at // empty' "$f")
   [[ -n $last ]] && (( now - $(to_epoch "$last") < LOOP_STALE_SECONDS )) && return
   local result=sent
-  "$T3" thread send "$thread" "/loop pr-monitor $url — monitor tick: you are the monitor helper; run a check now, then schedule the next; report events to $caller; answer user questions on what from the code, forward why to the caller" >/dev/null 2>&1 || result=failed
+  "$T3" thread send "$thread" "/pr-monitor $url — monitor tick: you are the monitor helper; run a check now, then wait for the next change; report events to $caller; answer user questions on what from the code, forward why to the caller" >/dev/null 2>&1 || result=failed
   # Stamped on failure too, so a gone thread is retried once per LOOP_STALE_SECONDS, not every run.
   jq --arg at "$(date -u +%FT%TZ)" '.restarted_at = $at' "$f" > "$f.restart.tmp" && mv "$f.restart.tmp" "$f"
   jq -nc --arg w "${f:t:r}" --arg t "$thread" --arg r "$result" '{watch: $w, restart: $r, thread: $t}'
@@ -37,7 +37,10 @@ for f in "$STATE_DIR"/<->-<->.json(N); do
   checked=$(jq -r '.checked_at // empty' "$f")
   age=0; [[ -n $checked ]] && age=$(( now - $(to_epoch "$checked") ))
   [[ -n $checked ]] && (( STALE_SECONDS > 0 )) && (( age < STALE_SECONDS )) && continue
-  loop_stale=false; (( age > LOOP_STALE_SECONDS )) && jq -e '.watched_by' "$f" >/dev/null && loop_stale=true
+  # A monitor blocked in wait-for-change.sh touches <watch>.waiting on every poll: that counts as checking in.
+  loop_age=$age; waiting=${f:r}.waiting
+  [[ -f $waiting ]] && w=$(( now - $(date -r "$waiting" +%s) )) && (( w < loop_age )) && loop_age=$w
+  loop_stale=false; (( loop_age > LOOP_STALE_SECONDS )) && jq -e '.watched_by' "$f" >/dev/null && loop_stale=true
 
   name=${f:t:r}; pid=${name%-*}; iid=${name#*-}
   mr=$(glab api "projects/$pid/merge_requests/$iid" 2>/dev/null) || { jq -nc --arg w "$name" '{watch: $w, error: "MR not readable"}'; continue; }

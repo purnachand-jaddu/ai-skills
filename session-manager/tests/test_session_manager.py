@@ -55,7 +55,7 @@ class AgentsTest(unittest.TestCase):
         self.assertEqual(spec["t3_provider"], "claudeAgent")
 
     def test_unknown_agent_names_the_known_ones(self):
-        with self.assertRaisesRegex(SessionError, "claude, codex"):
+        with self.assertRaisesRegex(SessionError, "claude, claude-haiku, codex"):
             core.agent_spec("gemini")
 
 
