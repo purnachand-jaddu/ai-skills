@@ -409,8 +409,13 @@ snapshot just wrote, and exits with one JSON line, which wakes you:
 - `{"wake":"replaced"}`: a newer waiter for this MR took over (each start
   replaces the running one, an orphan of a restarted helper included); end
   the turn, the newer one will wake you;
-- `{"wake":"error",...}`: glab failed on 5 polls in a row; run a check, and
-  report stuck if it fails too.
+- `{"wake":"error",...}`: glab failed on 5 polls in a row, or couldn't read
+  the MR at all; run a check, and report stuck if it fails too.
+
+The waiter reads GitLab only. On GitHub, and for the next wait after an
+`error` (restarting it at once would wake you in a loop), wait with a
+background `sleep 900` instead: the same timeout rules, and its exit is the
+next check.
 
 Wait: 600 s while a review batch is open (it settles after 10 quiet minutes),
 otherwise the default 3600 s. A pipeline that finishes, a merge and a new
