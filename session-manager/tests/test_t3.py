@@ -51,6 +51,11 @@ class T3Test(unittest.TestCase):
         self.assertEqual(out["address"], "thread:h1")
         self.assertEqual(self.backend(fake).names_in_use(), {"feat-helper"})
 
+    def test_claude_haiku_starts_claude_on_haiku(self):
+        fake = FakeT3()
+        self.backend(fake).start("mr-1-monitor", "/repo", core.agent_spec("claude-haiku"), "go", {})
+        self.assertEqual(fake.calls[0][5:9], ["--provider", "claudeAgent", "--model", "claude-haiku-5-5"])
+
     def test_worktree_goes_inside_the_repo_and_the_thread_starts_there(self):
         common = Path(tempfile.mkdtemp()) / "acme-app"
         (common / "info").mkdir(parents=True)
