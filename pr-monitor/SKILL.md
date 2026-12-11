@@ -51,6 +51,10 @@ ready again. Fixing is `pr-takeover`'s job.
   - run Catch-up again on every event from a monitor and when you resume after
     a restart, and "Close-out" as soon as you learn an MR of yours merged or
     closed, from any source;
+  - on a `reviewed` event, update the description's review line (where it
+    reports diff-review's verdict: the repo description skill's review row, or
+    the Testing line on the review) to that head in the same turn (a yes first,
+    unless editing the description is pre-authorised);
   - a `mr-<iid> question from the user:` message is not an event: answer the
     user from what you know of why the code changed (didn't write it: say so,
     and point to the MR description or its author), and always send it back with
@@ -75,6 +79,11 @@ ready again. Fixing is `pr-takeover`'s job.
     kinds}`, kinds sorted from `should_fix`, `flake`, `no_drafted_at`,
     `drafted_by_hand`; a plain sha string is the older head-only form):
     `mr-<iid> event: stays Draft (<what>)`; see "Undrafting";
+  - a new head reviewed, unless the review drafted it (the drafted event says
+    so): `mr-<iid> event: reviewed <sha>: <verdict>. Fixed: <titles> · Open:
+    <titles>. Update the description's review line (<file>)`, Fixed being the
+    last review's findings, matched by issue rather than wording, that this one
+    no longer has;
   - a review batch settled (see "Peer review comments");
   - ticket moved;
   - the target merged in and pushed ("Merging in the target"), with the new
