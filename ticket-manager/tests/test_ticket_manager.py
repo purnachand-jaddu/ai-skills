@@ -204,8 +204,23 @@ class OpsTest(unittest.TestCase):
 
 
 class ApiKeyTest(unittest.TestCase):
+    def test_the_key_file_is_used_without_the_variable(self):
+        path = Path(tempfile.mkdtemp()) / "kaneo-api-key"
+        path.write_text("k123\n")
+        with mock.patch.dict("os.environ", {"KANEO_API_KEY": ""}), mock.patch.object(kaneo, "KEY_FILE", path):
+            self.assertEqual(kaneo.api_key(), "k123")
+
+    def test_reset_key_removes_the_key_file_without_a_keychain(self):
+        path = Path(tempfile.mkdtemp()) / "kaneo-api-key"
+        path.write_text("old\n")
+        with mock.patch.object(kaneo, "KEY_FILE", path), \
+                mock.patch("subprocess.run", side_effect=FileNotFoundError("security")):
+            kaneo.reset_key()
+        self.assertFalse(path.exists())
+
     def test_no_keychain_says_to_set_the_variable(self):
         with mock.patch.dict("os.environ", {"KANEO_API_KEY": ""}), \
+                mock.patch.object(kaneo, "KEY_FILE", Path("/nonexistent/kaneo-api-key")), \
                 mock.patch("subprocess.run", side_effect=FileNotFoundError("security")):
             with self.assertRaisesRegex(TicketError, "set KANEO_API_KEY"):
                 kaneo.api_key()

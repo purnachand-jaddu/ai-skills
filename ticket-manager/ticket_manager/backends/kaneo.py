@@ -4,10 +4,12 @@ import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 from ..interface import TicketBackend, TicketError
 
 KEYCHAIN_SERVICE = "kaneo-api-key"
+KEY_FILE = Path.home() / ".config/ticket-manager/kaneo-api-key"  # for machines with no keychain
 USER_AGENT = "ticket-manager/1.0"  # Cloudflare 1010 blocks the urllib default
 
 
@@ -16,17 +18,19 @@ def keychain_account() -> str:
 
 
 def keychain(*args: str):
-    """Run macOS `security`; machines without it must set KANEO_API_KEY."""
+    """Run macOS `security`; machines without it use KANEO_API_KEY or KEY_FILE."""
     try:
         return subprocess.run(["security", *args], capture_output=True, text=True)
     except FileNotFoundError as err:
-        raise TicketError("no Kaneo API key: set KANEO_API_KEY (this machine has no keychain)") from err
+        raise TicketError(f"no Kaneo API key: set KANEO_API_KEY or write it to {KEY_FILE} (this machine has no keychain)") from err
 
 
 def api_key() -> str:
-    """KANEO_API_KEY, else the keychain, else ask once (hidden) and cache it in the keychain."""
+    """KANEO_API_KEY, else KEY_FILE, else the keychain, else ask once (hidden) and cache it in the keychain."""
     if os.environ.get("KANEO_API_KEY"):
         return os.environ["KANEO_API_KEY"]
+    if KEY_FILE.is_file() and KEY_FILE.read_text().strip():
+        return KEY_FILE.read_text().strip()
     found = keychain("find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", keychain_account(), "-w")
     if found.returncode == 0 and found.stdout.strip():
         return found.stdout.strip()
@@ -42,8 +46,13 @@ def api_key() -> str:
 
 
 def reset_key() -> None:
-    """Forget the cached key; the next call asks again."""
-    keychain("delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", keychain_account())
+    """Forget the key in KEY_FILE and the keychain; the next call asks again."""
+    KEY_FILE.unlink(missing_ok=True)
+    try:
+        subprocess.run(["security", "delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", keychain_account()],
+                       capture_output=True, text=True)
+    except FileNotFoundError:
+        pass
 
 
 def http(method: str, url: str, headers: dict, body: bytes | None):
