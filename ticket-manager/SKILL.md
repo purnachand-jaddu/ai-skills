@@ -29,9 +29,10 @@ TM=~/.claude/skills/ticket-manager/tm
 `ticket_manager/interface.py`; Kaneo: `ticket_manager/backends/kaneo.py`.
 Switching tracker means one more file in `backends/` and that config line.
 
-**Credentials:** `KANEO_API_KEY`, else the macOS keychain entry `kaneo-api-key`,
-else a hidden prompt on first use that caches it there. Off macOS, set
-`KANEO_API_KEY`. `$TM reset-key` forgets it. Kaneo allows 100 requests per 60 s per key; one sync is about 4.
+**Credentials:** `KANEO_API_KEY`, else the file `~/.config/ticket-manager/kaneo-api-key`,
+else the macOS keychain entry `kaneo-api-key`,
+else a hidden prompt on first use that caches it there. Off macOS, put the key in
+that file (mode 600) or set `KANEO_API_KEY`. `$TM reset-key` forgets it (file and keychain). Kaneo allows 100 requests per 60 s per key; one sync is about 4.
 
 A ticket from another tracker (a GitHub or Jira URL): link it in the MR, skip
 status sync, and say sync isn't supported for it.
