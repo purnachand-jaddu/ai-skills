@@ -50,10 +50,11 @@ fetch_discussions() {
     chunk=$(api "projects/$pid/merge_requests/$iid/discussions?per_page=100&page=$page") || return 1
     jq -e 'type == "array" and all(.[]; .id != null)' <<<"$chunk" >/dev/null || return 1
     if [[ $(jq 'length' <<<"$chunk") -eq 100 ]]; then
-      overlap=$(jq -nc --argjson a "$all" --argjson b "$chunk" '[$b[].id] | map(select(. as $id | $a | any(.id == $id))) | length') || return 1
+      # Merged over stdin, never --argjson: a page can exceed a single argv string (128 KB on Linux).
+      overlap=$(printf '%s\n%s\n' "$chunk" "$all" | jq -s '.[0] as $new | .[1] as $old | [$new[].id | select(. as $id | $old | any(.id == $id))] | length') || return 1
       [[ $overlap -eq 100 ]] && return 1
     fi
-    all=$(jq -nc --argjson a "$all" --argjson b "$chunk" '$b + $a | unique_by(.id)') || return 1
+    all=$(printf '%s\n%s\n' "$chunk" "$all" | jq -s '.[0] + .[1] | unique_by(.id)') || return 1
     [[ $(jq 'length' <<<"$chunk") -lt 100 ]] && break
     page=$((page + 1)); (( page > 21 )) && return 1
   done
@@ -90,7 +91,8 @@ while :; do
         (select((($pl.id // null) != ($p.pipeline_id // null) or ($pl.status // null) != ($p.pipeline_status // null))
                 and (($pl.status // "running") | IN("created", "waiting_for_resource", "preparing", "pending", "running") | not)) | "pipeline"),
         (select(.state != $bs) | "state"),
-        (select((if has("has_conflicts") and .has_conflicts != null then (.has_conflicts | tostring) else "unknown" end) != $bc) | "conflicts") ]' <<<"$m")
+        # A forge that says nothing is no news: the snapshot may have settled it with merge-tree, so waking would loop.
+        (select(.has_conflicts != null and (.has_conflicts | tostring) != $bc) | "conflicts") ]' <<<"$m")
     if [[ $changed != "[]" ]]; then say "{\"wake\":\"change\",\"changed\":$changed}"; exit 0; fi
   else
     errors=$(( errors + 1 ))

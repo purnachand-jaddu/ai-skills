@@ -161,16 +161,19 @@ It prints one JSON digest: MR state (draft, conflicts, merge status, sha),
 unresolved threads and new notes, head pipeline status, failed and running jobs,
 unit-test summary, coverage and target coverage. Discussions are fetched on all
 pages (100/page, deduped by id; a repeated or malformed page, or 21 full pages,
-errors instead of truncating). `mr.has_conflicts` is `null`, not `false`, when
-the forge does not say. Each failed job carries `tests` (failing test names
+errors instead of truncating). When the forge does not say, `mr.has_conflicts`
+comes from `git merge-tree` inside a checkout, else it is `null`, never `false`. Each failed job carries `tests` (failing test names
 from its trace, cached per project and job id in
 `~/.pr-monitor/ci-seen-failures-<project>.tsv`; the target branch's latest
 pipeline seeds iid `0`, so `shared_with: [0]` means main already fails it) and
 `shared_with` (other MR iids whose jobs failed the same test in the last 72h,
 by real job finish time): a triage label for a likely flake or already-broken
-main, never a verdict on its own. Bridge jobs are followed into child
-pipelines; `pipeline.jobs_incomplete` says a jobs fetch failed, so the list
-may miss jobs. State lives in
+main, never a verdict on its own. It knows only MRs snapshotted on this machine
+and the target branch, so an empty `shared_with` means unknown, not unique.
+Failed bridge jobs are followed into their child pipelines;
+`pipeline.jobs_incomplete` says a jobs fetch failed or a page was full, so the
+list may miss jobs, and `pipeline.attribution_capped` that the 15-trace limit
+left some jobs unlabelled until the next run. State lives in
 `~/.pr-monitor/<project>-<iid>.json` (`PR_MONITOR_DIR` overrides);
 `changed_since_last` says what is new. On GitHub, keep the same fields
 (`draft_reason`, `review`, `watched_by`) in `~/.pr-monitor/<repo>-<n>.json`.
@@ -447,8 +450,10 @@ morning check) instead:
 It lists the authors' open MRs the forge reports conflicted and, run inside a
 checkout, confirms each with `git merge-tree` of the target branch tip into
 the MR head (the forge flag is recomputed lazily, and its `base_sha` is the
-merge base, which always merges cleanly and proves nothing). Exit 1 means a
-confirmed (or unconfirmable) conflict; silence means clean.
+merge base, which always merges cleanly and proves nothing). Outside a checkout,
+set `CONFLICT_SWEEP_PROJECT=<id-or-path>`. Exit 1 means a confirmed (or
+unconfirmable) conflict, 0 none, 2 a failed listing; a `clean` line is a stale
+forge flag.
 
 Wait: 600 s while a review batch is open (it settles after 10 quiet minutes),
 otherwise the default 3600 s. A pipeline that finishes, a merge and a new

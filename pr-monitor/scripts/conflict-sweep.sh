@@ -19,6 +19,10 @@ proj=${CONFLICT_SWEEP_PROJECT:-:id}
 api() { call api "projects/$proj/$1"; }
 
 [[ $# -ge 1 ]] || { say "usage: conflict-sweep.sh <gitlab-username> [...]" >&2; exit 2; }
+# projects/:id only expands inside a checkout; outside one, name the project instead of failing obscurely.
+if [[ $proj == ":id" ]] && ! git rev-parse --git-dir >/dev/null 2>&1; then
+  say "conflict-sweep: projects/:id needs a git checkout; set CONFLICT_SWEEP_PROJECT" >&2; exit 2
+fi
 found=0
 
 for user in "$@"; do
@@ -26,17 +30,18 @@ for user in "$@"; do
   while :; do
     chunk=$(api "merge_requests?state=opened&author_username=$user&per_page=100&page=$page") || { say "conflict-sweep: listing $user failed twice" >&2; exit 2; }
     jq -e 'type == "array"' <<<"$chunk" >/dev/null || { say "conflict-sweep: malformed listing for $user" >&2; exit 2; }
-    mrs=$(jq -nc --argjson a "$mrs" --argjson b "$chunk" '$a + $b')
+    mrs=$(printf '%s\n%s\n' "$mrs" "$chunk" | jq -s 'add')
     [[ $(jq 'length' <<<"$chunk") -lt 100 ]] && break
     page=$((page + 1)); (( page > 11 )) && { say "conflict-sweep: $user has over 1000 open MRs; refine by project" >&2; exit 2; }
   done
-  cands=$(jq -c '[.[] | select(.has_conflicts == true) | {iid, title, target_branch, head_sha: .diff_refs.head_sha}] | unique_by(.iid)' <<<"$mrs")
+  # The list endpoint carries no diff_refs; the head sha is .sha (diff_refs.base_sha would be the merge base).
+  cands=$(jq -c '[.[] | select(.has_conflicts == true) | {iid, title, target_branch, head_sha: .sha}] | unique_by(.iid)' <<<"$mrs")
   while read -r iid target_branch head; do
     [[ -n $iid ]] || continue
     title=$(jq -r --argjson i "$iid" '.[] | select(.iid == $i) | .title' <<<"$cands")
     verdict=unconfirmed
     if git rev-parse --git-dir >/dev/null 2>&1 && [[ -n $head && -n $target_branch && $head != "null" ]]; then
-      target_sha=$(api "repository/branches/$target_branch" | jq -r '.commit.id // empty')
+      target_sha=$(api "repository/branches/$(jq -rn --arg b "$target_branch" '$b | @uri')" | jq -r '.commit.id // empty')
       if [[ -n $target_sha ]] && git fetch -q origin "$head" "$target_sha" 2>/dev/null; then
         git merge-tree --write-tree "$target_sha" "$head" >/dev/null 2>&1; rc=$?
         [[ $rc -eq 0 ]] && verdict=clean

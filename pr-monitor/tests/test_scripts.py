@@ -18,6 +18,7 @@ case "$*" in
      case "${!#}" in
        */jobs/*/trace*) id=$(printf '%s' "${!#}" | sed -n 's#.*/jobs/\\([0-9]*\\)/trace.*#\\1#p'); cat "$d/trace-$id.txt" 2>/dev/null || true ;;
        */discussions*) if [[ "$*" == *"page=2"* && -f "$d/discussions2.json" ]]; then cat "$d/discussions2.json"; else cat "$d/discussions.json"; fi ;;
+       */pipelines\\?*scope=finished*) cat "$d/mainpipes.json" 2>/dev/null || echo '[]' ;;
        */branches/*) cat "$d/branches.json" 2>/dev/null || echo '{}' ;;
        */merge_requests\\?state=opened*) cat "$d/openmrs.json" 2>/dev/null || echo '[]' ;;
        */pipelines/*/bridges*) cat "$d/bridges.json" 2>/dev/null || echo '[]' ;;
@@ -43,6 +44,21 @@ def discussion(note_id, system=False):
 
 def zsh():
     return shutil.which("zsh", path=f"{os.environ.get('ZSH_DIR', '')}:{os.environ['PATH']}")
+
+
+def conflict_repo(root):
+    """A repo whose `side` conflicts with main's tip and `side2` does not: (repo, merge base, side, side2, main tip)."""
+    repo = root / "repo"; repo.mkdir()
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
+    git("init", "-q", "-b", "main"); git("config", "user.email", "t@t"); git("config", "user.name", "t")
+    (repo / "f.txt").write_text("base\n"); git("add", "."); git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    git("switch", "-qc", "side"); (repo / "f.txt").write_text("side\n"); git("commit", "-qam", "side")
+    git("switch", "-qc", "side2", base); (repo / "g.txt").write_text("new\n"); git("add", "."); git("commit", "-qm", "side2")
+    git("switch", "-q", "main"); (repo / "f.txt").write_text("main\n"); git("commit", "-qam", "main")
+    git("remote", "add", "origin", str(repo)); git("config", "uploadpack.allowTipSHA1InWant", "true")
+    return repo, base, git("rev-parse", "side"), git("rev-parse", "side2"), git("rev-parse", "main")
 
 
 class Env:
@@ -187,13 +203,13 @@ class WaitForChangeTest(unittest.TestCase):
         self.e.state(has_conflicts=None)
         self.e.set(mr(has_conflicts=True), [discussion(10)])
         self.assertEqual(self.wake("5"), (0, {"wake": "change", "changed": ["conflicts"]}))
-        # Recorded unknown + forge still silent: no wake. Known false + forge silent: unknown != false, wakes.
+        # Recorded unknown + forge still silent: no wake. Known false + forge silent: no news either.
         self.e.state(has_conflicts=None)
         without = mr(); del without["has_conflicts"]
         self.e.set(without, [discussion(10)])
         self.assertEqual(self.wake("1"), (0, {"wake": "deadline"}))
         self.e.state(has_conflicts=False)
-        self.assertEqual(self.wake("5"), (0, {"wake": "change", "changed": ["conflicts"]}))
+        self.assertEqual(self.wake("1"), (0, {"wake": "deadline"}))
 
     def test_a_repeated_discussion_page_is_an_error_not_a_count(self):
         page = [discussion(i) for i in range(1, 101)]
@@ -272,6 +288,46 @@ class ZshScriptsTest(unittest.TestCase):
         self.assertEqual([j["id"] for j in failed], [5])
         self.assertEqual(failed[0]["tests"], ["TestFlakyThing"])
 
+    def test_snapshot_seeds_the_target_branch_failures_through_bridges(self):
+        failed = {"name": "t", "stage": "test", "status": "failed", "allow_failure": False, "web_url": "u", "coverage": None}
+        (self.e.fake / "mainpipes.json").write_text(json.dumps([{"id": 50}]))
+        self.e.set_bridges([{"id": 9, "status": "failed", "downstream_pipeline": {"id": 77}}])
+        self.e.set_jobs([{**failed, "id": 5}], {5: "--- FAIL: TestBroken (0.10s)\n"}, pipe_id=1)
+        self.e.set_jobs([], pipe_id=50)
+        self.e.set_jobs([{**failed, "id": 6}], {6: "--- FAIL: TestBroken (0.10s)\n"}, pipe_id=77)
+        for _ in range(2):
+            out = self.e.run("mr-snapshot.sh", "42")
+            self.assertEqual(out.returncode, 0, out.stderr)
+        rows = (self.e.state_dir / "ci-seen-failures-7.tsv").read_text().splitlines()
+        self.assertEqual(len(rows), 2, rows)  # cached rows are not appended again
+        self.assertEqual((self.e.state_dir / "ci-main-7.pipeline").read_text().strip(), "50")
+
+    def test_snapshot_labels_a_failure_main_shares(self):
+        failed = {"name": "t", "stage": "test", "status": "failed", "allow_failure": False, "web_url": "u", "coverage": None}
+        (self.e.fake / "mainpipes.json").write_text(json.dumps([{"id": 50}]))
+        self.e.set_jobs([{**failed, "id": 5}], {5: "--- FAIL: TestBroken (0.10s)\n"}, pipe_id=1)
+        self.e.set_jobs([{**failed, "id": 6}], {6: "--- FAIL: TestBroken (0.10s)\n"}, pipe_id=50)
+        out = self.e.run("mr-snapshot.sh", "42")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["pipeline"]["failed_jobs"][0]["shared_with"], [0])
+
+    def test_snapshot_handles_discussions_larger_than_an_argument(self):
+        big = [discussion(i) for i in range(1, 100)]
+        for d in big:
+            d["notes"][0]["body"] = "x" * 15000
+        self.e.set(mr(), big)
+        out = self.e.run("mr-snapshot.sh", "42")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(len(json.loads(out.stdout)["threads"]["new_notes"]), 99)
+
+    def test_snapshot_confirms_unknown_conflicts_with_merge_tree(self):
+        repo, _, head, _, tip = conflict_repo(self.e.root)
+        self.e.set_branch_tip(tip)
+        self.e.set(mr(has_conflicts=None, sha=head), [discussion(10)])
+        out = self.e.run("mr-snapshot.sh", "42", cwd=str(repo))
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIs(json.loads(out.stdout)["mr"]["has_conflicts"], True)
+
     def test_snapshot_errors_on_a_repeated_discussion_page(self):
         page = [discussion(i) for i in range(1, 101)]
         self.e.set_pages([page, page])
@@ -298,49 +354,36 @@ class ConflictSweepTest(unittest.TestCase):
     def setUp(self):
         self.e = Env()
 
-    def sweep(self, cwd):
-        out = self.e.run("conflict-sweep.sh", "sam", cwd=str(cwd))
+    def sweep(self, cwd, **env):
+        out = self.e.run("conflict-sweep.sh", "sam", cwd=str(cwd), **env)
         return out.returncode, out.stdout
 
     def openmr(self, iid, title, **kw):
-        return {"iid": iid, "title": title, "has_conflicts": True, "target_branch": "main",
-                "diff_refs": {"base_sha": "merge-base", "head_sha": "head"}, **kw}
+        return {"iid": iid, "title": title, "has_conflicts": True, "target_branch": "main", "sha": "head", **kw}
 
     def test_reports_conflicts_outside_a_checkout(self):
         self.e.set_openmrs([self.openmr(7, "broken"),
                             self.openmr(8, "fine", has_conflicts=False)])
-        code, out = self.sweep(self.e.root)
+        code, out = self.sweep(self.e.root, CONFLICT_SWEEP_PROJECT="7")
         self.assertEqual(code, 1)
         self.assertIn("REPORTED !7 broken", out)
         self.assertNotIn("!8", out)
 
     def test_clean_when_nothing_conflicts(self):
         self.e.set_openmrs([self.openmr(8, "fine", has_conflicts=False)])
-        self.assertEqual(self.sweep(self.e.root), (0, ""))
+        self.assertEqual(self.sweep(self.e.root, CONFLICT_SWEEP_PROJECT="7"), (0, ""))
+
+    def test_needs_a_project_outside_a_checkout(self):
+        self.assertEqual(self.sweep(self.e.root)[0], 2)
 
     def test_confirms_with_merge_tree_inside_a_checkout(self):
-        # GitLab's base_sha is the merge base; merging that ancestor into head always succeeds, so the
-        # sweep must merge the target tip (from the branches API). The conflicting MR uses base_sha as
-        # the merge base exactly as GitLab sends it; the clean MR's head touches a different file.
-        repo = self.e.root / "repo"; repo.mkdir()
-        def git(*args):
-            return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
-        git("init", "-q", "-b", "main"); git("config", "user.email", "t@t"); git("config", "user.name", "t")
-        (repo / "f.txt").write_text("base\n"); git("add", "."); git("commit", "-qm", "base")
-        merge_base = git("rev-parse", "HEAD")
-        git("switch", "-qc", "side"); (repo / "f.txt").write_text("side\n"); git("commit", "-qam", "side")
-        head = git("rev-parse", "side")
-        git("switch", "-qc", "side2", merge_base); (repo / "g.txt").write_text("new\n"); git("add", "."); git("commit", "-qm", "side2")
-        clean_head = git("rev-parse", "side2")
-        git("switch", "-q", "main"); (repo / "f.txt").write_text("main\n"); git("commit", "-qam", "main")
-        target_tip = git("rev-parse", "main")
-        git("remote", "add", "origin", str(repo)); git("config", "uploadpack.allowTipSHA1InWant", "true")
+        repo, _, head, clean_head, target_tip = conflict_repo(self.e.root)
         self.e.set_branch_tip(target_tip)
         self.e.set_openmrs([
             {"iid": 7, "title": "broken", "has_conflicts": True, "target_branch": "main",
-             "diff_refs": {"base_sha": merge_base, "head_sha": head}},
+             "sha": head},
             {"iid": 8, "title": "stale flag", "has_conflicts": True, "target_branch": "main",
-             "diff_refs": {"base_sha": merge_base, "head_sha": clean_head}}])
+             "sha": clean_head}])
         code, out = self.sweep(repo)
         self.assertEqual(code, 1)
         self.assertIn("CONFLICT !7 broken", out)
