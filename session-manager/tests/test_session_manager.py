@@ -155,14 +155,16 @@ class WorktreeTest(unittest.TestCase):
         self.assertEqual(add[4:6], ["-b", "x-helper"])
 
     def test_warns_past_the_worktree_ceiling(self):
-        six = lambda args: "\n".join(f"worktree /x/{i}" for i in range(6))
+        five = lambda args: "\n\n".join(f"worktree /x/{i}\nHEAD abc" for i in range(5))
         err = io.StringIO()
         with redirect_stderr(err):
-            core.warn_worktree_ceiling("/code/app", six)
-        self.assertIn("has 6 worktrees (ceiling 5)", err.getvalue())
+            core.warn_worktree_ceiling("/code/app", five)
+        self.assertIn("has 5 worktrees; adding one makes 6 (ceiling 5)", err.getvalue())
+        # The bare entry is not a checkout: bare + 4 checkouts projects to exactly the ceiling.
+        bare_plus_four = lambda args: "worktree /x/bare\nbare\n\n" + "\n\n".join(f"worktree /x/{i}\nHEAD abc" for i in range(4))
         err = io.StringIO()
         with redirect_stderr(err):
-            core.warn_worktree_ceiling("/code/app", lambda args: "worktree /x")
+            core.warn_worktree_ceiling("/code/app", bare_plus_four)
         self.assertEqual(err.getvalue(), "")
 
     def test_stop_removes_only_the_worktree_sm_created(self):

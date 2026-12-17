@@ -44,15 +44,19 @@ def inner_worktree_path(cwd: str, name: str, git=None) -> str:
 
 
 def warn_worktree_ceiling(cwd: str, git=None, ceiling: int = 5) -> None:
-    """Warn (never block) when the repo already exceeds the worktree ceiling."""
+    """Warn (never block) when adding one more checkout would pass the ceiling."""
     git = git or run_git
     try:
         out = git(["-C", cwd, "worktree", "list", "--porcelain"])
-    except Exception:
+    except (SessionError, OSError):
         return
-    n = sum(1 for line in out.splitlines() if line.startswith("worktree "))
-    if n > ceiling:
-        print(f"warning: {cwd} has {n} worktrees (ceiling {ceiling}); adding another", file=sys.stderr)
+    checkouts = 0
+    for block in out.replace("\r\n", "\n").split("\n\n"):
+        lines = block.splitlines()
+        if lines and lines[0].startswith("worktree ") and "bare" not in lines:
+            checkouts += 1
+    if checkouts + 1 > ceiling:
+        print(f"warning: {cwd} has {checkouts} worktrees; adding one makes {checkouts + 1} (ceiling {ceiling})", file=sys.stderr)
 
 
 def run_git(args: list[str]) -> str:
