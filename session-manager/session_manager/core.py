@@ -50,13 +50,14 @@ def warn_worktree_ceiling(cwd: str, git=None, ceiling: int = 5) -> None:
         out = git(["-C", cwd, "worktree", "list", "--porcelain"])
     except (SessionError, OSError):
         return
-    checkouts = 0
+    paths = []
     for block in out.replace("\r\n", "\n").split("\n\n"):
         lines = block.splitlines()
         if lines and lines[0].startswith("worktree ") and "bare" not in lines:
-            checkouts += 1
-    if checkouts + 1 > ceiling:
-        print(f"warning: {cwd} has {checkouts} worktrees; adding one makes {checkouts + 1} (ceiling {ceiling})", file=sys.stderr)
+            paths.append(lines[0].split(" ", 1)[1])
+    if len(paths) + 1 > ceiling:
+        print(f"warning: {cwd} has {len(paths)} worktrees; adding one makes {len(paths) + 1} (ceiling {ceiling}): "
+              + ", ".join(paths[:3]), file=sys.stderr)
 
 
 def run_git(args: list[str]) -> str:
