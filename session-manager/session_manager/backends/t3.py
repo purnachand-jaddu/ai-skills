@@ -88,6 +88,7 @@ class T3Backend(SessionBackend):
         if worktree:
             # T3's own --worktree can't drive a bare clone, so sm makes it inside the project folder
             tree = core.inner_worktree_path(cwd, name, self.git)
+            core.warn_worktree_ceiling(cwd, self.git)
             branch = ["-b", worktree["branch"]] if worktree.get("branch") else ["--detach"]
             self.git(["-C", cwd, "worktree", "add", *branch, tree, worktree["ref"]])
             cwd = tree

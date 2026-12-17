@@ -1,6 +1,8 @@
+import io
 import os
 import sys
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
@@ -138,8 +140,9 @@ class WorktreeTest(unittest.TestCase):
         git, runner = FakeGit(), FakeRunner(START_ANSWERS)
         out = HerdrBackend(runner, git).start("feat-reviewer", "/code/acme-app-main", {"argv": ["claude"]},
                                               "go", {}, visible=False, worktree={"ref": "abc123", "branch": None})
-        self.assertEqual(git.calls[1], ["-C", "/code/acme-app-main", "worktree", "add", "--detach",
-                                        "/code/acme-app-feat-reviewer", "abc123"])
+        add = next(c for c in git.calls if "worktree" in c and "add" in c)
+        self.assertEqual(add, ["-C", "/code/acme-app-main", "worktree", "add", "--detach",
+                               "/code/acme-app-feat-reviewer", "abc123"])
         self.assertIn("/code/acme-app-feat-reviewer", runner.calls[0])
         self.assertIn("pair.worktree=/code/acme-app-feat-reviewer", runner.calls[0])
         self.assertEqual(out["worktree"], "/code/acme-app-feat-reviewer")
@@ -148,7 +151,21 @@ class WorktreeTest(unittest.TestCase):
         git = FakeGit()
         HerdrBackend(FakeRunner(START_ANSWERS), git).start("feat-helper", "/code/r", {"argv": ["claude"]}, "go", {},
                                                            visible=False, worktree={"ref": "HEAD", "branch": "x-helper"})
-        self.assertEqual(git.calls[1][4:6], ["-b", "x-helper"])
+        add = next(c for c in git.calls if "worktree" in c and "add" in c)
+        self.assertEqual(add[4:6], ["-b", "x-helper"])
+
+    def test_warns_past_the_worktree_ceiling(self):
+        five = lambda args: "\n\n".join(f"worktree /x/{i}\nHEAD abc" for i in range(5))
+        err = io.StringIO()
+        with redirect_stderr(err):
+            core.warn_worktree_ceiling("/code/app", five)
+        self.assertIn("has 5 worktrees; adding one makes 6 (ceiling 5)", err.getvalue())
+        # The bare entry is not a checkout: bare + 4 checkouts projects to exactly the ceiling.
+        bare_plus_four = lambda args: "worktree /x/bare\nbare\n\n" + "\n\n".join(f"worktree /x/{i}\nHEAD abc" for i in range(4))
+        err = io.StringIO()
+        with redirect_stderr(err):
+            core.warn_worktree_ceiling("/code/app", bare_plus_four)
+        self.assertEqual(err.getvalue(), "")
 
     def test_stop_removes_only_the_worktree_sm_created(self):
         git = FakeGit()

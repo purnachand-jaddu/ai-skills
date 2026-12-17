@@ -1,4 +1,5 @@
 import re
+import sys
 import tomllib
 from pathlib import Path
 
@@ -40,6 +41,23 @@ def inner_worktree_path(cwd: str, name: str, git=None) -> str:
         with exclude.open("a") as f:
             f.write("\n/.worktrees/\n")  # local only, never committed
     return str(repo / ".worktrees" / name)
+
+
+def warn_worktree_ceiling(cwd: str, git=None, ceiling: int = 5) -> None:
+    """Warn (never block) when adding one more checkout would pass the ceiling."""
+    git = git or run_git
+    try:
+        out = git(["-C", cwd, "worktree", "list", "--porcelain"])
+    except (SessionError, OSError):
+        return
+    paths = []
+    for block in out.replace("\r\n", "\n").split("\n\n"):
+        lines = block.splitlines()
+        if lines and lines[0].startswith("worktree ") and "bare" not in lines:
+            paths.append(lines[0].split(" ", 1)[1])
+    if len(paths) + 1 > ceiling:
+        print(f"warning: {cwd} has {len(paths)} worktrees; adding one makes {len(paths) + 1} (ceiling {ceiling}): "
+              + ", ".join(paths[:3]), file=sys.stderr)
 
 
 def run_git(args: list[str]) -> str:
