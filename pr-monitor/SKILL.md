@@ -159,7 +159,13 @@ GitLab (from the repo, or pass a number/URL):
 
 It prints one JSON digest: MR state (draft, conflicts, merge status, sha),
 unresolved threads and new notes, head pipeline status, failed and running jobs,
-unit-test summary, coverage and target coverage. State lives in
+unit-test summary, coverage and target coverage. Discussions are fetched on all
+pages (100/page, deduped by id; past 20 pages it errors instead of truncating).
+`mr.has_conflicts` is `null`, not `false`, when the forge does not say. Each
+failed job carries `tests` (failing test names from its trace, cached per job
+id) and `shared_with` (other MR iids whose jobs failed the same test in the
+last 72h): a triage label for a likely flake or already-broken main, never a
+verdict on its own. State lives in
 `~/.pr-monitor/<project>-<iid>.json` (`PR_MONITOR_DIR` overrides);
 `changed_since_last` says what is new. On GitHub, keep the same fields
 (`draft_reason`, `review`, `watched_by`) in `~/.pr-monitor/<repo>-<n>.json`.
@@ -179,7 +185,7 @@ gh api graphql -f query='...reviewThreads{nodes{isResolved comments{nodes{body p
 | Signal | Where | Counts as a valid issue when |
 |---|---|---|
 | **Review comments** | unresolved threads, new notes | Read the code at that path/line on the current head. Valid if true and unaddressed: a bug, a security or data-loss risk, a broken contract, a missing test the reviewer asked for, a request the author agreed to. Not valid: a nit the repo's rules don't back, an answered question, a comment on changed code, or a wrong claim (say why). |
-| **CI pipeline** | `pipeline.status`, `failed_jobs` | A failed job with `allow_failure: false` on the head sha; read the log tail (`glab ci trace <job-id>` / `gh run view --log-failed`). A flake (network, runner, timeout with no code cause) is reported, not drafted; retry only with a yes, or when pre-authorised and the state file's `retried` (`{<job name>: <sha>}`) has no entry for that job on this head; retry only that job (`glab ci retry <job-id>`, `gh run rerun --job <job-id>`, never `--failed`) and record it; a second failure of that job on the same head is a valid issue (Draft), not retried. An old sha's pipeline doesn't count; wait for the current one. |
+| **CI pipeline** | `pipeline.status`, `failed_jobs` | A failed job with `allow_failure: false` on the head sha; read the log tail (`glab ci trace <job-id>` / `gh run view --log-failed`). A job whose `shared_with` is non-empty is likely a flake or broken main — still read its log before calling it one. A flake (network, runner, timeout with no code cause) is reported, not drafted; retry only with a yes, or when pre-authorised and the state file's `retried` (`{<job name>: <sha>}`) has no entry for that job on this head; retry only that job (`glab ci retry <job-id>`, `gh run rerun --job <job-id>`, never `--failed`) and record it; a second failure of that job on the same head is a valid issue (Draft), not retried. An old sha's pipeline doesn't count; wait for the current one. |
 | **Unit tests** | `pipeline.tests` (GitLab test report), job logs | Any failed or errored test on the head sha. Name the tests. |
 | **Coverage** | `pipeline.coverage` vs `pipeline.target_coverage` | Drop of more than 0.5 percentage points against the target, or below a floor the repo declares (Makefile, CI config, `CLAUDE.md`). None reported is not an issue; say it isn't measured. |
 | **Merge conflicts** | `mr.has_conflicts`, `merge_status` | Conflicts with the target branch. |
@@ -425,6 +431,18 @@ The waiter reads GitLab only. On GitHub, and for the next wait after an
 `error` (restarting it at once would wake you in a loop), wait with a
 background `sleep 900` instead: the same timeout rules, and its exit is the
 next check.
+
+MRs nobody watches get no waiter, so sweep them on a schedule (e.g. in a
+morning check) instead:
+
+```bash
+~/.claude/skills/pr-monitor/scripts/conflict-sweep.sh <gitlab-username> [...]
+```
+
+It lists the authors' open MRs the forge reports conflicted and, run inside a
+checkout, confirms each with `git merge-tree` against the MR's base/head SHAs
+(the forge flag is recomputed lazily). Exit 1 means a confirmed (or
+unconfirmable) conflict; silence means clean.
 
 Wait: 600 s while a review batch is open (it settles after 10 quiet minutes),
 otherwise the default 3600 s. A pipeline that finishes, a merge and a new
