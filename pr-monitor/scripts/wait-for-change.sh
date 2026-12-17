@@ -41,24 +41,31 @@ echo $$ > "$lock"
 trap 'owns_lock && rm -f "$lock"' EXIT
 trap 'say "{\"wake\":\"replaced\"}"; exit 0' TERM
 
-# All discussion pages (100/page), deduped by id: past 100 discussions a single page truncates silently.
-# A page past the 20-page cap fails the poll instead of reporting a truncated count as fact.
+# All discussion pages (100/page): past 100 discussions a single page truncates silently. A malformed
+# page, a repeated full page (rows shifted under the fetch) or 21 full pages fail the poll as an error
+# instead of reporting a truncated count as fact. On partial overlap the later copy wins.
 fetch_discussions() {
-  local all='[]' page=1 chunk
+  local all='[]' page=1 chunk overlap
   while :; do
     chunk=$(api "projects/$pid/merge_requests/$iid/discussions?per_page=100&page=$page") || return 1
-    all=$(jq -nc --argjson a "$all" --argjson b "$chunk" '$a + $b') || return 1
+    jq -e 'type == "array" and all(.[]; .id != null)' <<<"$chunk" >/dev/null || return 1
+    if [[ $(jq 'length' <<<"$chunk") -eq 100 ]]; then
+      overlap=$(jq -nc --argjson a "$all" --argjson b "$chunk" '[$b[].id] | map(select(. as $id | $a | any(.id == $id))) | length') || return 1
+      [[ $overlap -eq 100 ]] && return 1
+    fi
+    all=$(jq -nc --argjson a "$all" --argjson b "$chunk" '$b + $a | unique_by(.id)') || return 1
     [[ $(jq 'length' <<<"$chunk") -lt 100 ]] && break
-    page=$((page + 1)); (( page > 20 )) && return 1
+    page=$((page + 1)); (( page > 21 )) && return 1
   done
-  jq -c 'unique_by(.id)' <<<"$all"
+  printf '%s\n' "$all"
 }
 # Conflicts as true/false when the forge says either, "unknown" when it says nothing: absent is not false.
-conflicts_of() { jq -r 'if has("has_conflicts") then (.has_conflicts | tostring) else "unknown" end' <<<"$1"; }
+conflicts_of() { jq -r 'if has("has_conflicts") and .has_conflicts != null then (.has_conflicts | tostring) else "unknown" end' <<<"$1"; }
 
 # Older state files lack mr_state, has_conflicts and unresolved_threads: the first poll stands in for them.
+# A stored null is a recorded "unknown" baseline, not a missing one: only an absent key bootstraps.
 base_state=$(jq -r '.mr_state // empty' "$state")
-base_conflicts=$(jq -r 'if has("has_conflicts") and .has_conflicts != null then (.has_conflicts | tostring) else empty end' "$state")
+base_conflicts=$(jq -r 'if has("has_conflicts") then (if .has_conflicts == null then "unknown" else (.has_conflicts | tostring) end) else empty end' "$state")
 base_unresolved=$(jq -r '.unresolved_threads // empty' "$state")
 deadline=$(( $(date +%s) + max )); errors=0
 while :; do
@@ -83,7 +90,7 @@ while :; do
         (select((($pl.id // null) != ($p.pipeline_id // null) or ($pl.status // null) != ($p.pipeline_status // null))
                 and (($pl.status // "running") | IN("created", "waiting_for_resource", "preparing", "pending", "running") | not)) | "pipeline"),
         (select(.state != $bs) | "state"),
-        (select((if has("has_conflicts") then (.has_conflicts | tostring) else "unknown" end) != $bc) | "conflicts") ]' <<<"$m")
+        (select((if has("has_conflicts") and .has_conflicts != null then (.has_conflicts | tostring) else "unknown" end) != $bc) | "conflicts") ]' <<<"$m")
     if [[ $changed != "[]" ]]; then say "{\"wake\":\"change\",\"changed\":$changed}"; exit 0; fi
   else
     errors=$(( errors + 1 ))

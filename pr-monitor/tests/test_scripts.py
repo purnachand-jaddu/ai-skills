@@ -18,8 +18,11 @@ case "$*" in
      case "${!#}" in
        */jobs/*/trace*) id=$(printf '%s' "${!#}" | sed -n 's#.*/jobs/\\([0-9]*\\)/trace.*#\\1#p'); cat "$d/trace-$id.txt" 2>/dev/null || true ;;
        */discussions*) if [[ "$*" == *"page=2"* && -f "$d/discussions2.json" ]]; then cat "$d/discussions2.json"; else cat "$d/discussions.json"; fi ;;
+       */branches/*) cat "$d/branches.json" 2>/dev/null || echo '{}' ;;
        */merge_requests\\?state=opened*) cat "$d/openmrs.json" 2>/dev/null || echo '[]' ;;
-       */pipelines/*/jobs*) cat "$d/jobs.json" 2>/dev/null || echo '[]' ;;
+       */pipelines/*/bridges*) cat "$d/bridges.json" 2>/dev/null || echo '[]' ;;
+       */pipelines/*/jobs*) pid2=$(printf '%s' "${!#}" | sed -n 's#.*/pipelines/\\([0-9]*\\)/jobs.*#\\1#p'); cat "$d/jobs-$pid2.json" 2>/dev/null || cat "$d/jobs.json" 2>/dev/null || echo '[]' ;;
+
        */merge_requests/*) cat "$d/mr.json" ;;
        *) echo '[]' ;;
      esac ;;
@@ -65,10 +68,17 @@ class Env:
         if len(pages) > 1:
             (self.fake / "discussions2.json").write_text(json.dumps(pages[1]))
 
-    def set_jobs(self, jobs, traces=None):
-        (self.fake / "jobs.json").write_text(json.dumps(jobs))
+    def set_jobs(self, jobs, traces=None, pipe_id=None):
+        name = "jobs.json" if pipe_id is None else f"jobs-{pipe_id}.json"
+        (self.fake / name).write_text(json.dumps(jobs))
         for job_id, text in (traces or {}).items():
             (self.fake / f"trace-{job_id}.txt").write_text(text)
+
+    def set_bridges(self, bridges):
+        (self.fake / "bridges.json").write_text(json.dumps(bridges))
+
+    def set_branch_tip(self, sha):
+        (self.fake / "branches.json").write_text(json.dumps({"commit": {"id": sha}}))
 
     def set_openmrs(self, mrs):
         (self.fake / "openmrs.json").write_text(json.dumps(mrs))
@@ -173,14 +183,23 @@ class WaitForChangeTest(unittest.TestCase):
         self.assertEqual(self.wake("5"), (0, {"wake": "change", "changed": ["new_note"]}))
 
     def test_absent_conflicts_is_unknown_not_false(self):
-        # The forge answering nothing must not read as "no conflicts" against a known-false baseline...
-        self.e.state(has_conflicts=False)
+        # A recorded unknown baseline must not silently adopt the first answered poll: unknown -> true wakes.
+        self.e.state(has_conflicts=None)
+        self.e.set(mr(has_conflicts=True), [discussion(10)])
+        self.assertEqual(self.wake("5"), (0, {"wake": "change", "changed": ["conflicts"]}))
+        # Recorded unknown + forge still silent: no wake. Known false + forge silent: unknown != false, wakes.
+        self.e.state(has_conflicts=None)
         without = mr(); del without["has_conflicts"]
         self.e.set(without, [discussion(10)])
-        self.assertEqual(self.wake("5"), (0, {"wake": "change", "changed": ["conflicts"]}))
-        # ...nor wake at all when the recorded baseline is itself unknown (state has_conflicts: null).
-        self.e.state(has_conflicts=None)
         self.assertEqual(self.wake("1"), (0, {"wake": "deadline"}))
+        self.e.state(has_conflicts=False)
+        self.assertEqual(self.wake("5"), (0, {"wake": "change", "changed": ["conflicts"]}))
+
+    def test_a_repeated_discussion_page_is_an_error_not_a_count(self):
+        page = [discussion(i) for i in range(1, 101)]
+        self.e.set_pages([page, page])
+        code, out = self.wake("30", WAIT_MAX_ERRORS="2")
+        self.assertEqual((code, out["wake"]), (1, "error"))
 
     def test_no_state_file_is_an_error(self):
         (self.e.state_dir / "7-42.json").unlink()
@@ -217,7 +236,7 @@ class ZshScriptsTest(unittest.TestCase):
         self.assertIsNone(json.loads((self.e.state_dir / "7-42.json").read_text())["has_conflicts"])
 
     def test_snapshot_attributes_a_shared_ci_failure(self):
-        (self.e.state_dir / "ci-seen-failures.tsv").write_text(f"TestFlakyThing\t99\t123\t{int(time.time())}\n")
+        (self.e.state_dir / "ci-seen-failures-7.tsv").write_text(f"TestFlakyThing\t99\t123\t{int(time.time())}\n")
         self.e.set_jobs([{"id": 5, "name": "test-backend", "stage": "test", "status": "failed",
                           "allow_failure": False, "web_url": "u", "coverage": None}],
                         {5: "running\n--- FAIL: TestFlakyThing (0.10s)\nFAIL\tpkg\t0.2s\n"})
@@ -226,7 +245,46 @@ class ZshScriptsTest(unittest.TestCase):
         failed = json.loads(out.stdout)["pipeline"]["failed_jobs"]
         self.assertEqual(failed[0]["tests"], ["TestFlakyThing"])
         self.assertEqual(failed[0]["shared_with"], [99])
-        self.assertIn("TestFlakyThing\t42\t5\t", (self.e.state_dir / "ci-seen-failures.tsv").read_text())
+        self.assertIn("TestFlakyThing\t42\t5\t", (self.e.state_dir / "ci-seen-failures-7.tsv").read_text())
+        self.assertIn("5\t", (self.e.state_dir / "ci-traced-jobs-7.tsv").read_text())
+
+    def test_snapshot_survives_a_failure_with_no_test_names(self):
+        # A lint failure has no Go FAIL line: attribution stays empty and the snapshot still succeeds.
+        self.e.set_jobs([{"id": 6, "name": "lint", "stage": "test", "status": "failed",
+                          "allow_failure": False, "web_url": "u", "coverage": None}],
+                        {6: "lint: 3 problems found\n"})
+        out = self.e.run("mr-snapshot.sh", "42")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        failed = json.loads(out.stdout)["pipeline"]["failed_jobs"]
+        self.assertEqual((failed[0]["tests"], failed[0]["shared_with"]), ([], []))
+        # The empty result is cached, so the trace is not refetched (and job 16 is not starved) next run.
+        self.assertIn("6\t", (self.e.state_dir / "ci-traced-jobs-7.tsv").read_text())
+
+    def test_snapshot_follows_bridges_into_the_child_pipeline(self):
+        self.e.set_bridges([{"id": 9, "name": "trigger", "status": "failed",
+                             "downstream_pipeline": {"id": 77}}])
+        self.e.set_jobs([{"id": 5, "name": "test-backend", "stage": "test", "status": "failed",
+                          "allow_failure": False, "web_url": "u", "coverage": None}],
+                        {5: "--- FAIL: TestFlakyThing (0.10s)\n"}, pipe_id=77)
+        out = self.e.run("mr-snapshot.sh", "42")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        failed = json.loads(out.stdout)["pipeline"]["failed_jobs"]
+        self.assertEqual([j["id"] for j in failed], [5])
+        self.assertEqual(failed[0]["tests"], ["TestFlakyThing"])
+
+    def test_snapshot_errors_on_a_repeated_discussion_page(self):
+        page = [discussion(i) for i in range(1, 101)]
+        self.e.set_pages([page, page])
+        out = self.e.run("mr-snapshot.sh", "42")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("repeated", out.stdout)
+
+    def test_snapshot_errors_on_a_malformed_discussion_page(self):
+        self.e.set_pages([[discussion(i) for i in range(1, 101)]])
+        (self.e.fake / "discussions2.json").write_text("null")
+        out = self.e.run("mr-snapshot.sh", "42")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("malformed", out.stdout)
 
     def test_a_polling_waiter_keeps_a_watch_from_counting_as_stale(self):
         old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 7200))
@@ -244,35 +302,49 @@ class ConflictSweepTest(unittest.TestCase):
         out = self.e.run("conflict-sweep.sh", "sam", cwd=str(cwd))
         return out.returncode, out.stdout
 
+    def openmr(self, iid, title, **kw):
+        return {"iid": iid, "title": title, "has_conflicts": True, "target_branch": "main",
+                "diff_refs": {"base_sha": "merge-base", "head_sha": "head"}, **kw}
+
     def test_reports_conflicts_outside_a_checkout(self):
-        self.e.set_openmrs([
-            {"iid": 7, "title": "broken", "has_conflicts": True, "diff_refs": {"base_sha": "a", "head_sha": "b"}},
-            {"iid": 8, "title": "fine", "has_conflicts": False, "diff_refs": {"base_sha": "a", "head_sha": "b"}}])
+        self.e.set_openmrs([self.openmr(7, "broken"),
+                            self.openmr(8, "fine", has_conflicts=False)])
         code, out = self.sweep(self.e.root)
         self.assertEqual(code, 1)
         self.assertIn("REPORTED !7 broken", out)
         self.assertNotIn("!8", out)
 
     def test_clean_when_nothing_conflicts(self):
-        self.e.set_openmrs([{"iid": 8, "title": "fine", "has_conflicts": False,
-                             "diff_refs": {"base_sha": "a", "head_sha": "b"}}])
+        self.e.set_openmrs([self.openmr(8, "fine", has_conflicts=False)])
         self.assertEqual(self.sweep(self.e.root), (0, ""))
 
     def test_confirms_with_merge_tree_inside_a_checkout(self):
+        # GitLab's base_sha is the merge base; merging that ancestor into head always succeeds, so the
+        # sweep must merge the target tip (from the branches API). The conflicting MR uses base_sha as
+        # the merge base exactly as GitLab sends it; the clean MR's head touches a different file.
         repo = self.e.root / "repo"; repo.mkdir()
         def git(*args):
             return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout.strip()
         git("init", "-q", "-b", "main"); git("config", "user.email", "t@t"); git("config", "user.name", "t")
         (repo / "f.txt").write_text("base\n"); git("add", "."); git("commit", "-qm", "base")
+        merge_base = git("rev-parse", "HEAD")
         git("switch", "-qc", "side"); (repo / "f.txt").write_text("side\n"); git("commit", "-qam", "side")
         head = git("rev-parse", "side")
+        git("switch", "-qc", "side2", merge_base); (repo / "g.txt").write_text("new\n"); git("add", "."); git("commit", "-qm", "side2")
+        clean_head = git("rev-parse", "side2")
         git("switch", "-q", "main"); (repo / "f.txt").write_text("main\n"); git("commit", "-qam", "main")
-        base = git("rev-parse", "main")
+        target_tip = git("rev-parse", "main")
         git("remote", "add", "origin", str(repo)); git("config", "uploadpack.allowTipSHA1InWant", "true")
-        self.e.set_openmrs([{"iid": 7, "title": "broken", "has_conflicts": True,
-                             "diff_refs": {"base_sha": base, "head_sha": head}}])
+        self.e.set_branch_tip(target_tip)
+        self.e.set_openmrs([
+            {"iid": 7, "title": "broken", "has_conflicts": True, "target_branch": "main",
+             "diff_refs": {"base_sha": merge_base, "head_sha": head}},
+            {"iid": 8, "title": "stale flag", "has_conflicts": True, "target_branch": "main",
+             "diff_refs": {"base_sha": merge_base, "head_sha": clean_head}}])
         code, out = self.sweep(repo)
-        self.assertEqual((code, out.strip()), (1, "CONFLICT !7 broken"))
+        self.assertEqual(code, 1)
+        self.assertIn("CONFLICT !7 broken", out)
+        self.assertIn("clean (forge flag stale) !8 stale flag", out)
 
 
 if __name__ == "__main__":
