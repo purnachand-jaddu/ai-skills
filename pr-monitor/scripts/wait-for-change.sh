@@ -41,16 +41,31 @@ echo $$ > "$lock"
 trap 'owns_lock && rm -f "$lock"' EXIT
 trap 'say "{\"wake\":\"replaced\"}"; exit 0' TERM
 
+# All discussion pages (100/page), deduped by id: past 100 discussions a single page truncates silently.
+# A page past the 20-page cap fails the poll instead of reporting a truncated count as fact.
+fetch_discussions() {
+  local all='[]' page=1 chunk
+  while :; do
+    chunk=$(api "projects/$pid/merge_requests/$iid/discussions?per_page=100&page=$page") || return 1
+    all=$(jq -nc --argjson a "$all" --argjson b "$chunk" '$a + $b') || return 1
+    [[ $(jq 'length' <<<"$chunk") -lt 100 ]] && break
+    page=$((page + 1)); (( page > 20 )) && return 1
+  done
+  jq -c 'unique_by(.id)' <<<"$all"
+}
+# Conflicts as true/false when the forge says either, "unknown" when it says nothing: absent is not false.
+conflicts_of() { jq -r 'if has("has_conflicts") then (.has_conflicts | tostring) else "unknown" end' <<<"$1"; }
+
 # Older state files lack mr_state, has_conflicts and unresolved_threads: the first poll stands in for them.
 base_state=$(jq -r '.mr_state // empty' "$state")
-base_conflicts=$(jq -r 'if has("has_conflicts") then (.has_conflicts | tostring) else empty end' "$state")
+base_conflicts=$(jq -r 'if has("has_conflicts") and .has_conflicts != null then (.has_conflicts | tostring) else empty end' "$state")
 base_unresolved=$(jq -r '.unresolved_threads // empty' "$state")
 deadline=$(( $(date +%s) + max )); errors=0
 while :; do
   owns_lock || { say '{"wake":"replaced"}'; exit 0; }
   # stale-watches.sh reads this file's age, so a monitor that is waiting isn't taken for a dead loop.
   touch "$alive"
-  if m=$(api "projects/$pid/merge_requests/$iid") && d=$(api "projects/$pid/merge_requests/$iid/discussions?per_page=100"); then
+  if m=$(api "projects/$pid/merge_requests/$iid") && d=$(fetch_discussions); then
     errors=0
     # Same note filter as mr-snapshot.sh's last_note_id.
     note=$(jq '[.[]? | select(.notes[0].system | not) | .notes[] | .id] | max // 0' <<<"$d")
@@ -58,7 +73,7 @@ while :; do
     unresolved=$(jq '[.[]? | select(.notes[0].system | not) | select(.notes[0].resolvable and (.notes | all(.resolved // false) | not))] | length' <<<"$d")
     [[ -z $base_unresolved ]] && base_unresolved=$unresolved
     [[ -z $base_state ]] && base_state=$(jq -r .state <<<"$m")
-    [[ -z $base_conflicts ]] && base_conflicts=$(jq -r '.has_conflicts // false | tostring' <<<"$m")
+    [[ -z $base_conflicts ]] && base_conflicts=$(conflicts_of "$m")
     changed=$(jq -c --argjson n "$note" --argjson u "$unresolved" --argjson bu "$base_unresolved" --slurpfile s "$state" --arg bs "$base_state" --arg bc "$base_conflicts" '
       $s[0] as $p | (.head_pipeline // .pipeline // {}) as $pl |
       [ (select(.sha != $p.sha) | "sha"),
@@ -68,7 +83,7 @@ while :; do
         (select((($pl.id // null) != ($p.pipeline_id // null) or ($pl.status // null) != ($p.pipeline_status // null))
                 and (($pl.status // "running") | IN("created", "waiting_for_resource", "preparing", "pending", "running") | not)) | "pipeline"),
         (select(.state != $bs) | "state"),
-        (select((.has_conflicts // false | tostring) != $bc) | "conflicts") ]' <<<"$m")
+        (select((if has("has_conflicts") then (.has_conflicts | tostring) else "unknown" end) != $bc) | "conflicts") ]' <<<"$m")
     if [[ $changed != "[]" ]]; then say "{\"wake\":\"change\",\"changed\":$changed}"; exit 0; fi
   else
     errors=$(( errors + 1 ))
