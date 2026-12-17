@@ -1,4 +1,5 @@
 import re
+import sys
 import tomllib
 from pathlib import Path
 
@@ -40,6 +41,18 @@ def inner_worktree_path(cwd: str, name: str, git=None) -> str:
         with exclude.open("a") as f:
             f.write("\n/.worktrees/\n")  # local only, never committed
     return str(repo / ".worktrees" / name)
+
+
+def warn_worktree_ceiling(cwd: str, git=None, ceiling: int = 5) -> None:
+    """Warn (never block) when the repo already exceeds the worktree ceiling."""
+    git = git or run_git
+    try:
+        out = git(["-C", cwd, "worktree", "list", "--porcelain"])
+    except Exception:
+        return
+    n = sum(1 for line in out.splitlines() if line.startswith("worktree "))
+    if n > ceiling:
+        print(f"warning: {cwd} has {n} worktrees (ceiling {ceiling}); adding another", file=sys.stderr)
 
 
 def run_git(args: list[str]) -> str:

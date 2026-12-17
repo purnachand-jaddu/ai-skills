@@ -60,6 +60,7 @@ class HerdrBackend(SessionBackend):
         tree = None
         if worktree:
             tree = core.worktree_path(cwd, name, self.git)
+            core.warn_worktree_ceiling(cwd, self.git)
             branch = ["-b", worktree["branch"]] if worktree.get("branch") else ["--detach"]
             self.git(["-C", cwd, "worktree", "add", *branch, tree, worktree["ref"]])
             cwd, labels = tree, {**labels, "pair.worktree": tree}
