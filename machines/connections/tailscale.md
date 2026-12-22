@@ -24,6 +24,8 @@ ssh $O "$H" '<command>'
   (`no matches found`). Use `find`, quote the glob, or wrap in `bash -c '…'`.
 - A non-login shell may not have Homebrew on `PATH`: use the full paths
   under `installed`.
+- Some machines' SSH reports exit code 0 for every command. When success matters, print
+  it: `<command>; echo "exit=$?"`.
 - A job longer than a few minutes: `nohup <cmd> > /tmp/<job>.log 2>&1 &`, then
   poll the log, so a dropped connection doesn't kill it. Tell the user the
   expected time at the start, then `<done>/<total>, <failed> failed, <time left>`

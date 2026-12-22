@@ -7,7 +7,7 @@ failed=0
 check() { # name, wanted pattern, output
   if grep -qE -- "$2" <<<"$3"; then echo "ok   $1"; else failed=1; printf 'FAIL %s: want /%s/ in:\n%s\n' "$1" "$2" "$3"; fi
 }
-run() { HOME=$T/here SYNC_SSH=$T/ssh "$T/here/ai/setup/sync.sh" "$@" 2>&1; echo "exit $?"; }
+run() { HOME=$T/here SYNC_SSH=$T/${STUB:-ssh} "$T/here/ai/setup/sync.sh" "$@" 2>&1; echo "exit $?"; }
 
 git init -q --bare -b main "$T/o.git"
 mkdir "$T/seed"; git -C "$SRC" ls-files -co --exclude-standard -z | tar -C "$SRC" --null -T - -cf - | tar -C "$T/seed" -xf -
@@ -64,7 +64,11 @@ for l in {here,far}/{.claude,.codex}; do check "linked in $l" yes "$([[ -f $T/$l
 
 F=$T/far/ai; git -C "$F" reset -q --hard "$(git rev-list --max-parents=0 HEAD)"; echo x >> "$F/README.md"
 check "old checkout with edits is not pulled" '^far: blocked .*no sync.sh yet' "$(run --all)"; check "old checkout edit kept" x "$(tail -1 "$F/README.md")"
+sed '$s/$/; exit 0/' "$T/ssh" > "$T/lossy-ssh"; chmod +x "$T/lossy-ssh"
+printf '[machines.far]\nos = "linux"\nlogin = "u"\n' > "$T/far-only.toml"
+check "blocked fails the run when ssh loses the exit code" '^exit 1' "$(MACHINES_CONFIG=$T/far-only.toml STUB=lossy-ssh run --all)"
 git -C "$F" checkout -q README.md; check "old clean checkout is pulled" '^far: current ' "$(run --all)"
+check "healthy machines pass the run" '^exit 0' "$(MACHINES_CONFIG=$T/far-only.toml STUB=lossy-ssh run --all)"
 
 A=$T/here/ai
 git -C "$A" switch -qc wip; check "on a branch" '^blocked .*is on wip' "$(run)"; git -C "$A" switch -q main
