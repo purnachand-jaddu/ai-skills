@@ -67,6 +67,9 @@ while IFS=$'\t' read -r name login skip; do
       *"timed out"*|*"not resolve"*|*"No route"*|*"is down"*) say offline "$name: retry when it is back" ;;
       *) say failed "$name: ssh: ${out##*$'\n'}" ;;
     esac
-  else sed "s/^/$name: /" <<<"$out"; [[ $code == 0 ]] || fail=1; fi
+  else sed "s/^/$name: /" <<<"$out"
+    # Some machines' ssh reports 0 for every command, so the printed result decides.
+    [[ $code == 0 ]] && grep -qE '^(current|updated) ' <<<"$out" || fail=1
+  fi
 done <<<"$list"
 exit "$fail"
