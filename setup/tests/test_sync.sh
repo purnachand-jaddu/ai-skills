@@ -12,7 +12,7 @@ run() { HOME=$T/here SYNC_SSH=$T/ssh "$T/here/ai/setup/sync.sh" "$@" 2>&1; echo 
 git init -q --bare -b main "$T/o.git"
 mkdir "$T/seed"; git -C "$SRC" ls-files -co --exclude-standard -z | tar -C "$SRC" --null -T - -cf - | tar -C "$T/seed" -xf -
 cd "$T/seed" || exit 1
-git init -q -b main; git add -A; "${G[@]}" commit -qm init; git remote add origin "$T/o.git"; git push -q origin main
+git init -q -b main; git add -A; git rm -q --cached setup/sync.sh; "${G[@]}" commit -qm "before sync.sh"; git add -A; "${G[@]}" commit -qm init; git remote add origin "$T/o.git"; git push -q origin main
 for m in here far; do
   mkdir -p "$T/$m/.claude" "$T/$m/.codex"; git clone -q "$T/o.git" "$T/$m/ai"
   HOME=$T/$m "$T/$m/ai/install.sh" --links-only >/dev/null 2>&1
@@ -61,6 +61,10 @@ out=$(run --all)
 check "merged skill pulled" '^updated ' "$out"
 check "merged skill pulled there" '^far: updated ' "$out"
 for l in {here,far}/{.claude,.codex}; do check "linked in $l" yes "$([[ -f $T/$l/skills/new-skill/SKILL.md ]] && echo yes)"; done
+
+F=$T/far/ai; git -C "$F" reset -q --hard "$(git rev-list --max-parents=0 HEAD)"; echo x >> "$F/README.md"
+check "old checkout with edits is not pulled" '^far: blocked .*no sync.sh yet' "$(run --all)"; check "old checkout edit kept" x "$(tail -1 "$F/README.md")"
+git -C "$F" checkout -q README.md; check "old clean checkout is pulled" '^far: current ' "$(run --all)"
 
 A=$T/here/ai
 git -C "$A" switch -qc wip; check "on a branch" '^blocked .*is on wip' "$(run)"; git -C "$A" switch -q main
