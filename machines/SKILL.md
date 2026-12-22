@@ -94,7 +94,7 @@ Every connection answers the same operations. Read the file of the one you use, 
   the user wants the machine in their T3 app: `t3`.
 - The user named one: use it. An operation it doesn't offer: say so and use the
   other for that step. Never switch silently because one failed.
-- **Check** must pass before anything else runs.
+- **Check** must pass before you run or copy anything. If it fails, Set up is next.
 
 A new way to connect is a new file in `connections/` with these operations and a
 column here; the rest of this skill stays as it is.
