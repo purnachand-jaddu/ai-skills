@@ -21,6 +21,7 @@ class Fake:
     def __init__(self, major=8, tfa=False, flags="fpu vmx", storages=("local-lvm",), token_exists=False):
         self.major, self.tfa, self.flags, self.storages = major, tfa, flags, storages
         self.users, self.pools, self.roles, self.acls, self.writes = [], [], [], [], []
+        self.grants, self.groups = [], []
         self.tokens = ["verifier"] if token_exists else []
 
 
@@ -75,6 +76,10 @@ def serve(fake):
                 return self.reply([{"roleid": r} for r in fake.roles])
             if path == "/access/roles":
                 fake.roles.append(form["roleid"])
+            if path == "/access/acl" and self.command == "GET":
+                return self.reply(fake.grants)
+            if path == "/access/users/verifier%40pve":
+                return self.reply({"groups": fake.groups})
             if path == "/access/acl":
                 fake.acls.append(form["path"])
             if path.endswith("/token") and self.command == "GET":
@@ -139,7 +144,7 @@ class Setup(unittest.TestCase):
             self.assertEqual(f.read(), "mine")
 
     @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
-    def test_password_is_not_sent_when_the_login_connection_has_another_certificate(self):
+    def test_password_only_goes_to_a_confirmed_certificate(self):
         d = tempfile.mkdtemp()
         cert, key = os.path.join(d, "c.pem"), os.path.join(d, "k.pem")
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=x", "-days", "1", "-keyout", key, "-out", cert], check=True, capture_output=True)
@@ -149,11 +154,35 @@ class Setup(unittest.TestCase):
         ctx.load_cert_chain(cert, key)
         srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
         url = f"https://127.0.0.1:{srv.server_port}"
+        out = io.StringIO()
+        with mock.patch.object(srv.RequestHandlerClass, "do_POST") as post, contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ps.main(["check", "--url", url, "--password-file", cert]), 0)
+            for command in ("apply", "add-vm"):
+                self.assertEqual(ps.main([command, "--url", url, "--password-file", cert]), 1)
+        post.assert_not_called()
+        self.assertEqual(json.loads(out.getvalue())["fingerprint"], ps.fingerprint(url))
         good = ps.Client(url, ps.fingerprint(url))
         good.login("root@pam", "secret")
         with mock.patch.object(srv.RequestHandlerClass, "do_POST") as post, self.assertRaisesRegex(ps.Stop, "fingerprint mismatch"):
             ps.Client(url, "0" * 64).login("root@pam", "secret")
         post.assert_not_called()
+
+    def test_apply_stops_before_changing_anything_when_rights_are_shared(self):
+        admin, group, role = Fake(), Fake(), Fake()
+        admin.users = group.users = ["verifier@pve"]
+        admin.grants = [{"path": "/", "ugid": "verifier@pve", "roleid": "Administrator"}]
+        group.groups = ["admins"]
+        role.grants = [{"path": "/vms", "ugid": "someone@pve", "roleid": "VerifierRole"}]
+        for fake, want in [(admin, "already has other rights"), (group, "already has other rights"), (role, "also held by")]:
+            code, _, err = self.run_cmd(fake, "apply")
+            self.assertEqual((code, fake.writes), (1, []))
+            self.assertIn(want, err)
+
+    def test_apply_can_be_rerun_on_its_own_user(self):
+        fake = Fake(token_exists=True)
+        fake.users = ["verifier@pve"]
+        fake.grants = [{"path": "/pool/verifier", "ugid": "verifier@pve", "roleid": "VerifierRole"}]
+        self.assertEqual(self.run_cmd(fake, "apply", "--rotate")[0], 0)
 
     def test_url_rules(self):
         self.assertEqual(ps.api_url("https://pve.example/"), "https://pve.example:8006")

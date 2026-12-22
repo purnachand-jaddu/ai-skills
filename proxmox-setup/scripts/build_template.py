@@ -40,6 +40,12 @@ def wait_task(c, node, upid, timeout=1800):
     raise ps.Stop(f"task timed out: {upid}")
 
 
+def finish(c, node, result):
+    """Waits when the call started a task; older Proxmox versions do these two at once and return nothing."""
+    if str(result or "").startswith("UPID:"):
+        wait_task(c, node, result)
+
+
 def ssh(a, ip, *cmd, stdin=None):
     base = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=10", "-i", a.ssh_key]
     if a.jump:
@@ -77,7 +83,7 @@ def main():
         wait_task(c, a.node, c.call("POST", f"/nodes/{a.node}/qemu", vmid=a.vmid, name=a.name, memory=4096, cores=4, cpu="host", ostype="l26", pool=a.pool,
                                     scsihw="virtio-scsi-single", scsi0=f"{a.storage}:0,import-from={ISO_DIR}/{image},discard=on", ide2=f"{a.storage}:cloudinit", boot="order=scsi0",
                                     agent="enabled=1", net0=f"virtio,bridge={a.bridge}", vga="std", ciuser=a.user, sshkeys=key, ipconfig0=f"ip={a.ip},gw={a.gateway}", nameserver="1.1.1.1"))
-        c.call("PUT", f"/nodes/{a.node}/qemu/{a.vmid}/resize", disk="scsi0", size=a.disk)
+        finish(c, a.node, c.call("PUT", f"/nodes/{a.node}/qemu/{a.vmid}/resize", disk="scsi0", size=a.disk))
         wait_task(c, a.node, c.call("POST", f"/nodes/{a.node}/qemu/{a.vmid}/status/start"))
         ip = a.ip.split("/")[0]
         for _ in range(60):
@@ -111,11 +117,14 @@ def main():
             time.sleep(3)
         else:
             raise ps.Stop("guest did not power off")
-        c.call("POST", f"/nodes/{a.node}/qemu/{a.vmid}/template")
+        finish(c, a.node, c.call("POST", f"/nodes/{a.node}/qemu/{a.vmid}/template"))
         print("template ready", a.vmid)
         return 0
     except ps.Stop as e:
         print(e, file=sys.stderr)
+        return 1
+    except OSError as e:  # urllib's URLError is one
+        print(f"cannot reach {a.url}, or read a file: {e}", file=sys.stderr)
         return 1
 
 

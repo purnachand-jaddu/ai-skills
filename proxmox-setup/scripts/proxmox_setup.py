@@ -150,12 +150,27 @@ def ensure(existing, key, name, create):
     return True
 
 
+def refuse_wider_rights(c, uid, quoted, role, paths):
+    """The token gets all its user's rights, and a role change reaches everyone who holds it, so stop when either is shared."""
+    grants = c.call("GET", "/access/acl")
+    if uid in [u["userid"] for u in c.call("GET", "/access/users")]:
+        extra = sorted(g["path"] for g in grants if g["ugid"] == uid and g["path"] not in paths)
+        groups = c.call("GET", f"/access/users/{quoted}").get("groups") or []
+        if extra or groups:
+            raise Stop(f"{uid} already has other rights, which the token would get too (paths {extra}, groups {groups}); choose another --user")
+    holders = sorted({g["ugid"] for g in grants if g["roleid"] == role and g["ugid"] != uid})
+    if holders:
+        raise Stop(f"role {role} is also held by {holders}, whose rights would change; choose another --role")
+
+
 def apply(c, info, a):
     storage = pick_storage(info, a.storage)
     if not any(n["kvm"] for n in info["nodes"]):
         raise Stop("no KVM on any node: virtualization is off in the BIOS, or this host is nested")
     uid = a.user
     privs = ",".join(role_privs(info["major"]))
+    quoted = urllib.parse.quote(uid, safe="")
+    refuse_wider_rights(c, uid, quoted, a.role, {f"/pool/{a.pool}", f"/storage/{storage}", "/sdn/zones"})
     changed = []
     if ensure(c.call("GET", "/access/users"), "userid", uid, lambda: c.call("POST", "/access/users", userid=uid, comment="Automation for disposable VMs")):
         changed.append("user")
@@ -170,7 +185,6 @@ def apply(c, info, a):
     if info["major"] >= 8:
         c.call("PUT", "/access/acl", path="/sdn/zones", users=uid, roles="PVESDNUser")
 
-    quoted = urllib.parse.quote(uid, safe="")
     tokens = [t["tokenid"] for t in c.call("GET", f"/access/users/{quoted}/token")]
     if a.token_name in tokens:
         if not a.rotate:
@@ -196,9 +210,9 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("command", choices=["check", "apply", "add-vm"])
     p.add_argument("--url", required=True)
-    p.add_argument("--password-file", required=True)
+    p.add_argument("--password-file", help="not needed for the first check, which only shows the fingerprint")
     p.add_argument("--login", default="root@pam")
-    p.add_argument("--fingerprint", help="SHA-256 of the host certificate; refuses any other")
+    p.add_argument("--fingerprint", help="SHA-256 of the host certificate, confirmed by the user; the password goes to no other")
     p.add_argument("--storage")
     p.add_argument("--user", default="verifier@pve")
     p.add_argument("--pool", default="verifier")
@@ -213,6 +227,13 @@ def main(argv=None):
         seen = fingerprint(a.url)
         if a.fingerprint and normalize(a.fingerprint) != seen:
             raise Stop(f"fingerprint mismatch: host presented {seen}")
+        if seen and not a.fingerprint:
+            if a.command != "check":
+                raise Stop(f"{a.command} needs --fingerprint; run check first and confirm it with the user")
+            print(json.dumps({"fingerprint": seen, "next": "confirm it with the user, then run check again with --fingerprint; no password was sent"}, indent=2))
+            return 0
+        if not a.password_file:
+            raise Stop("--password-file is needed to log in")
         with open(os.path.expanduser(a.password_file)) as f:
             password = f.read().rstrip("\r\n")
         c = Client(a.url, seen)

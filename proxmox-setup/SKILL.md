@@ -33,13 +33,19 @@ ssh -N -L 127.0.0.1:18006:<proxmox-ip>:8006 root@<jump-host>
 
 A container on the host is a good jump machine: its default gateway is often the host. The host itself does not need to join the VPN.
 
-**2. Check, changing nothing.** Add `--password-file <file>` from the secret prompt.
+**2. Check, changing nothing.** The first run shows the certificate fingerprint and stops, before any password:
 
 ```bash
-python3 scripts/proxmox_setup.py check --url <url> --password-file <file>
+python3 scripts/proxmox_setup.py check --url <url>
 ```
 
-It prints the certificate fingerprint, version, nodes, whether KVM is available, and the storages that hold VM disks. Show the user the fingerprint and the storages. The certificate is self-signed, so the fingerprint is the only proof this is their host; they can compare it under the node's **System > Certificates**. Pass `--fingerprint <sha256>` from then on, so a different certificate is refused before the password is sent.
+The certificate is self-signed, so the fingerprint is the only proof this is their host. Show it, and have the user compare it with the node's **System > Certificates**. Only after their yes, use it with the password file from the secret prompt, here and in every later command:
+
+```bash
+python3 scripts/proxmox_setup.py check --url <url> --fingerprint <sha256> --password-file <file>
+```
+
+It prints the version, nodes, whether KVM is available, and the storages that hold VM disks. Show the user the storages.
 
 **3. Apply.** Confirm the storage with the user, because clones will use its space.
 
@@ -55,7 +61,7 @@ If the token already exists its value cannot be read back, and the script stops.
 **4. Finish.** The script has already proved the token works by calling the API with it. Tell the user:
 
 - the token ID, the token file path, and the node name
-- that templates must join the pool before they can be cloned: `python3 scripts/proxmox_setup.py add-vm --url <url> --password-file <file> --vmid <id>`. This needs the root login, because the token cannot change the pool, so keep the password file until templates are added
+- that templates must join the pool before they can be cloned: `python3 scripts/proxmox_setup.py add-vm --url <url> --fingerprint <sha256> --password-file <file> --vmid <id>`. This needs the root login, because the token cannot change the pool, so keep the password file until templates are added
 
 ## Template
 
@@ -101,6 +107,7 @@ tunnel leaves its DNS records behind: list those too.
 | `two-factor` | Root has 2FA, which password login cannot pass | Run the printed `pveum` commands in the node's **Shell** in the web UI, then paste nothing back: ask for the token through the secret prompt |
 | `authentication failed` | Wrong password, or a realm other than `pam` | Retry through the secret prompt; set `--login user@realm` if needed |
 | `fingerprint mismatch` | A different certificate answered | Stop and ask the user. Do not retry without the pin |
+| `already has other rights`, `also held by` | The user or role is shared, so the token would get more than its pool, or others would change | Pick another `--user` or `--role` |
 | `pick a storage` | Several storages could hold VM disks | Ask the user which one |
 | `no KVM` | Virtualization is off in the BIOS, or this is a nested host | Tell the user. VMs would be too slow to test on |
 
