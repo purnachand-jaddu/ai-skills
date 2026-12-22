@@ -20,9 +20,12 @@ sync_here() {
   if [[ -n $(git -C "$AI" status --porcelain --untracked-files=no) ]]; then
     say blocked "$AI has uncommitted edits"; git -C "$AI" status --short --untracked-files=no; return 1
   fi
+  if [[ $(git -C "$AI" rev-list --count "$main..HEAD") != 0 ]]; then
+    say blocked "$AI has local commits not in $main"; git -C "$AI" log --oneline "$main..HEAD"; return 1
+  fi
   before=$(git -C "$AI" rev-parse --short HEAD)
   git -C "$AI" merge --quiet --ff-only "$main" 2>/dev/null ||
-    { say blocked "$AI can't fast-forward to $main: local commits, or untracked files in the way"; git -C "$AI" status --short; return 1; }
+    { say blocked "$AI can't fast-forward to $main: untracked files in the way"; git -C "$AI" status --short; return 1; }
   after=$(git -C "$AI" rev-parse --short HEAD)
   "$AI/install.sh" --links-only >/dev/null || { say failed "relinking from $AI"; return 1; }
   [[ $before == "$after" ]] && say current "$after" || say updated "$before -> $after"
@@ -55,7 +58,7 @@ while IFS=$'\t' read -r name login skip; do
   # The repo is wherever that machine's setup link points; -n keeps ssh off this loop's stdin.
   out=$("$SSH" -n -o BatchMode=yes -o ConnectTimeout=10 "$login@$name" \
     'd=$(readlink -f ~/.claude/skills/setup 2>/dev/null) && [ -d "$d" ] || { echo "blocked    no setup skill linked"; exit 1; }
-     [ -x "$d/sync.sh" ] || { [ "$(git -C "$d" branch --show-current)" = main ] && git -C "$d" pull --quiet --ff-only >/dev/null 2>&1; }; [ -x "$d/sync.sh" ] || { echo "blocked    checkout too old or not on main: no sync.sh"; exit 1; }
+     [ -x "$d/sync.sh" ] || { [ "$(git -C "$d" branch --show-current)" = main ] && [ -z "$(git -C "$d" status --porcelain --untracked-files=no)" ] && git -C "$d" pull --quiet --ff-only >/dev/null 2>&1; }; [ -x "$d/sync.sh" ] || { echo "blocked    checkout has no sync.sh yet: pull it there by hand (not on main, edited, or offline from git)"; exit 1; }
      "$d/sync.sh"' 2>&1)
   code=$?
   if [[ $code == 255 ]]; then
