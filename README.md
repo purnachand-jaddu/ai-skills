@@ -16,11 +16,14 @@ flowchart TD
     prreview[pr-review]
     verifier[pr-verifier]
     setup[setup]
+    devtest[device-test]
+    t3m[t3-machines]
   end
   subgraph services["Shared services"]
     tickets[ticket-manager]
     review[diff-review]
     sessions[session-manager]
+    machines[machines]
   end
 
   raise -->|starts watch| monitor
@@ -38,9 +41,11 @@ flowchart TD
   verifier -->|verifier, checker| sessions
   verifier -->|acceptance criteria| tickets
   setup -->|list changes| raise
+  devtest -->|reach, copy, sudo| machines
+  t3m -->|reach, sudo| machines
 ```
 
-Every skill loads `skill-improve` when its output misses. `whatsapp-backup`, `oss-explore` and `machines` have no other links.
+Every skill loads `skill-improve` when its output misses. `whatsapp-backup`, `oss-explore` and `proxmox-setup` have no other links.
 
 ## Setup
 
