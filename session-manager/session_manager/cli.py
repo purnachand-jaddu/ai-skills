@@ -2,7 +2,7 @@ import argparse
 import json
 import sys
 
-from . import core
+from . import core, worktrees
 from .interface import SessionBackend, SessionError
 
 
@@ -38,6 +38,10 @@ def parse_args(argv):
     sp.add_argument("helper")
     fg = sub.add_parser("forget", help="drop a helper the backend can't stop from its registry")
     fg.add_argument("helper")
+    cw = sub.add_parser("clean-worktrees", help="list worktrees that hold nothing; --apply removes them, branches stay")
+    cw.add_argument("--cwd", required=True)
+    cw.add_argument("--apply", action="store_true")
+    cw.add_argument("--idle-hours", type=float, default=worktrees.IDLE_HOURS)
     rc = sub.add_parser("report-cmd")
     rc.add_argument("--caller")
     e = sub.add_parser("envelope")
@@ -92,6 +96,9 @@ def dispatch(args, backend: SessionBackend):
 def main(argv=None, backend: SessionBackend | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     try:
+        if args.op == "clean-worktrees":  # plain git: works outside any harness
+            print(json.dumps(worktrees.clean(args.cwd, args.apply, args.idle_hours), indent=2))
+            return 0
         if backend is None:
             from .backends import load_backend
             backend = load_backend()

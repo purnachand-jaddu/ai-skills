@@ -93,7 +93,12 @@ ssh $O "$H" '<command>'
 - A non-login shell may not have Homebrew on `PATH`: use the full paths
   under `installed`.
 - A job longer than a few minutes: `nohup <cmd> > /tmp/<job>.log 2>&1 &`, then
-  poll the log, so a dropped connection doesn't kill it.
+  poll the log, so a dropped connection doesn't kill it. Tell the user the
+  expected time at the start, then `<done>/<total>, <failed> failed, <time left>`
+  about every 10 minutes and as soon as something fails.
+- **Waiting on the user** (sign in, click, power on): say what you're waiting for,
+  then check for its effect yourself every minute or so, for up to 30 minutes.
+  They shouldn't have to come back and say "check now".
 
 ## 4. Copy builds and fetch results
 
@@ -124,8 +129,13 @@ session, so every sudo call feeds the file again; group commands to need fewer.
 The command can't read stdin itself. `rm -f "$file"` once the last sudo call
 is done.
 
-Windows has no sudo: ask the user to run the elevated step in their own admin
-terminal, and give the exact command.
+Windows has no sudo, but an admin's ssh session is usually elevated already.
+Check: `ssh $O "$H" 'net session >nul 2>&1 && echo elevated || echo limited'`.
+
+- `elevated`: run the step yourself over ssh (`msiexec /i <msi> /qn /norestart
+  /l*v <log>`, `sc.exe`), after step 6's yes. Record it in the config's `notes`.
+- `limited`, or anything else (a PowerShell default shell can't parse that line): ask the user to run it in their own admin terminal, and give the
+  exact command.
 
 ## 6. Change something installed (after the user's yes)
 
