@@ -57,7 +57,7 @@ def warn_worktree_ceiling(cwd: str, git=None, ceiling: int = 5) -> None:
             paths.append(lines[0].split(" ", 1)[1])
     if len(paths) + 1 > ceiling:
         print(f"warning: {cwd} has {len(paths)} worktrees; adding one makes {len(paths) + 1} (ceiling {ceiling}): "
-              + ", ".join(paths[:3]), file=sys.stderr)
+              + ", ".join(paths[:3]) + "; `sm clean-worktrees --cwd <repo>` lists the ones that hold nothing", file=sys.stderr)
 
 
 def run_git(args: list[str]) -> str:

@@ -1,26 +1,33 @@
 #!/usr/bin/env bash
-# Symlink every skill into ~/.claude/skills, link CODING_STANDARD.md and RESEARCH.md for Claude and Codex, seed the ticket-manager and machines configs, then run setup/install.sh.
+# Symlink every skill into ~/.claude/skills (and ~/.codex/skills when Codex is installed), link CODING_STANDARD.md and RESEARCH.md for Claude and Codex, seed the ticket-manager and machines configs, then run setup/install.sh. --links-only skips that last step.
 # Safe to re-run. Never overwrites a real (non-symlink) directory or an existing config; only appends one line to CLAUDE.md / AGENTS.md.
 set -euo pipefail
 AI="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 SKILLS_DIR="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
-mkdir -p "$SKILLS_DIR"
 
-# remove links to skills that were renamed or deleted in this repo
-for link in "$SKILLS_DIR"/*; do
-  if [ -L "$link" ] && [[ "$(readlink "$link")" == "$AI"/* ]] && [ ! -e "$link" ]; then
-    rm "$link"; echo "removed stale link $link"
-  fi
-done
+branch="$(git -C "$AI" branch --show-current 2>/dev/null || true)"
+[ "$branch" = main ] || echo "warning: $AI is on '${branch:-a detached commit}', not main: the linked skills are that branch's" >&2
 
-for dir in "$AI"/*/; do
-  [ -f "$dir/SKILL.md" ] || continue
-  name="$(basename "$dir")"; link="$SKILLS_DIR/$name"
-  if [ -e "$link" ] && [ ! -L "$link" ]; then
-    echo "skip $name: $link exists and is not a symlink" >&2; continue
-  fi
-  ln -sfn "${dir%/}" "$link"; echo "linked $link -> ${dir%/}"
-done
+link_skills() {
+  local target=$1 link dir name
+  mkdir -p "$target"
+  # remove links to skills that were renamed or deleted in this repo
+  for link in "$target"/*; do
+    if [ -L "$link" ] && [[ "$(readlink "$link")" == "$AI"/* ]] && [ ! -e "$link" ]; then
+      rm "$link"; echo "removed stale link $link"
+    fi
+  done
+  for dir in "$AI"/*/; do
+    [ -f "$dir/SKILL.md" ] || continue
+    name="$(basename "$dir")"; link="$target/$name"
+    if [ -e "$link" ] && [ ! -L "$link" ]; then
+      echo "skip $name: $link exists and is not a symlink" >&2; continue
+    fi
+    ln -sfn "${dir%/}" "$link"; echo "linked $link -> ${dir%/}"
+  done
+}
+link_skills "$SKILLS_DIR"
+[ ! -d "$HOME/.codex" ] || link_skills "$HOME/.codex/skills"
 
 TM_CONFIG="$HOME/.config/ticket-manager/config.toml"
 if [ ! -f "$TM_CONFIG" ]; then
@@ -49,6 +56,8 @@ link_doc CODING_STANDARD.md "$HOME/.claude" CLAUDE.md "@CODING_STANDARD.md"
 link_doc CODING_STANDARD.md "$HOME/.codex" AGENTS.md "Follow the coding standard in ~/.codex/CODING_STANDARD.md; read it before you write code."
 link_doc RESEARCH.md "$HOME/.claude" CLAUDE.md "Before you state facts that change over time (prices, versions, licences), check a claim, compare options or settle feasibility, read ~/.claude/RESEARCH.md and follow it."
 link_doc RESEARCH.md "$HOME/.codex" AGENTS.md "Before you state facts that change over time (prices, versions, licences), check a claim, compare options or settle feasibility, read ~/.codex/RESEARCH.md and follow it."
+
+[ "${1:-}" != --links-only ] || exit 0
 
 # third-party plugins, skills and tools (setup/third-party.json)
 "$AI/setup/install.sh"

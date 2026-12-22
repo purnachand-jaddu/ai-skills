@@ -55,6 +55,10 @@ ready again. Fixing is `pr-takeover`'s job.
     reports diff-review's verdict: the repo description skill's review row, or
     the Testing line on the review) to that head in the same turn (a yes first,
     unless editing the description is pre-authorised);
+  - after each push to the MR, re-read the whole description, not only that
+    line, and rewrite what the push made untrue in the same turn (same yes rule);
+  - whenever you mention an MR that is Draft, say why and who moves next, in
+    the "Draft line" form (Report);
   - a `mr-<iid> question from the user:` message is not an event: answer the
     user from what you know of why the code changed (didn't write it: say so,
     and point to the MR description or its author), and always send it back with
@@ -78,7 +82,8 @@ ready again. Fixing is `pr-takeover`'s job.
     flake), once per head and set of reason kinds (`stays_draft_sent: {sha,
     kinds}`, kinds sorted from `should_fix`, `flake`, `no_drafted_at`,
     `drafted_by_hand`; a plain sha string is the older head-only form):
-    `mr-<iid> event: stays Draft (<what>)`; see "Undrafting";
+    `mr-<iid> event: stays Draft (<what>)`; see "Undrafting". Each of
+    these but undrafted ends with the "Draft line" (Report);
   - a new head reviewed, unless the review drafted it (the drafted event says
     so): `mr-<iid> event: reviewed <sha>: <verdict>. Fixed: <titles> · Open:
     <titles>. Update the description's review line (<file>)`, Fixed being the
@@ -279,6 +284,13 @@ once:
     Skip CI rules; none is running;
   - no conflicts, no unresolved valid thread, no review batch still open.
 
+  Two things look like blockers and aren't:
+  - an unresolved thread whose point you checked is fixed on this head: it is no
+    longer valid, whoever has to click Resolve. One only answered, not fixed, still
+    blocks until its author agrees: `next: confirm the answer (reviewer)`;
+  - a job the CI config skips on Drafts: it can never pass here. Run its command
+    locally on this head; passing counts, and the undrafted event names it.
+
   Just before, check two things:
   - Re-snapshot: same head (`review.reviewed_sha`), no new notes or threads,
     same pipeline status, no conflicts. Anything new: triage it and skip the
@@ -317,6 +329,17 @@ Not counted: 1 nit (naming), coverage not reported by this pipeline
 Ticket https://kaneo.example/acme/task/ACME-154: in-review → in-progress (commented)
 ```
 
+**Draft line.** Every report, event or answer about a Draft MR ends with it:
+
+```
+Draft because <each open reason>; next: <action> (<agent | you | reviewer | CI>)
+Draft because backend-unit fails on 1a2b3c; next: push the fix (agent)
+Draft because @sam opened it as Draft; next: mark it ready when you want it merged (you)
+```
+
+Exactly one `next`, the step that has to happen first. "Waiting on CI" names the
+job. A Draft nobody recorded a reason for: read who made it Draft and say so.
+
 When the state file has a `verify` entry (from `pr-verifier`), add one line:
 `Verify: <verdict> (<verified_sha>)`, with `, stale: head moved` when
 `verified_sha` isn't the head. It is shown, never acted on: it doesn't draft,
@@ -329,8 +352,13 @@ The one push a run makes on its own, by the monitor helper or a one-off check.
 **When:** the MR conflicts with its target, or it is behind and overlaps it:
 the target changed, since the merge base, a file the MR also changes
 (`git diff --name-only $(git merge-base origin/<target> origin/<branch>)` against
-each side), or the forge says it needs a rebase. Behind with no overlap changes
-nothing a reviewer sees; only report it, once, past 50 commits behind.
+each side), or the forge says it needs a rebase, or **the target already fixed
+what is red here**: a job fails on this head for a cause outside the MR's diff (a
+vulnerability, a broken test, a CI file), and a target commit since the merge
+base fixes it. Name that commit in the event, and in step 3 run the failed job's
+command on the merged tree: still failing means abandon.
+Behind with no overlap and nothing red to fix changes nothing a reviewer sees;
+only report it, once, past 50 commits behind.
 **Not when** a pipeline on the current head is still running, this target head
 was already merged in or declined (`target_synced` in the state file), or the
 MR is approved and a push resets approvals (GitLab `projects/<id>/approvals`
@@ -390,8 +418,10 @@ user's worktree.
 1. **Check first.** Find the branch's worktree (`git worktree list`). Uncommitted
    changes there: stop and ask. The branch is `main` or the default branch: stop.
 2. **Update.** `git fetch origin`, then what the user asked for: "rebase" →
-   `git rebase origin/<target>`; "pull" or "merge" → `git merge origin/<target>`;
-   unsaid → rebase.
+   `git rebase origin/<target>`; "pull", "merge", "sync" or "fix the conflicts" →
+   `git merge origin/<target>`; unsaid → merge once the branch is pushed, since a
+   rebase then needs a force-push; rebase when it isn't, or when the repo requires
+   linear history.
 3. **Stacked MR whose parent merged.** Only this MR's commits move:
    `git rebase --onto origin/main <old-parent-tip> <branch>`, then retarget it
    (`glab mr update <iid> --target-branch main`, `gh pr edit <n> --base main`).
@@ -520,7 +550,10 @@ The calling session's job, for each MR that merged or closed, however it learned
    Safe: `git worktree remove <path>`, then `git branch -D <branch>`. `-D`
    because `-d` judges against the local HEAD (wrong in a bare clone); the
    check above is the guard. Not safe: keep it and say why.
-5. `stale-watches.sh --mark <watch>`, then one line to the user, e.g.
+5. **Skills repo:** the merged MR changed the repo your skills are linked from:
+   run its `setup/sync.sh` (`--all` for every machine), so sessions stop
+   running the old text. Report any machine it lists as blocked or offline.
+6. `stale-watches.sh --mark <watch>`, then one line to the user, e.g.
    `!42 merged: ACME-1 → done; monitor settled; pair helper ended; 3 worktrees removed`.
 
 **Heartbeat**, so tickets move and dead loops restart even when no agent is

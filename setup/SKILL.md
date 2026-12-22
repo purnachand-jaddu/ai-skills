@@ -5,9 +5,11 @@ description: >-
   skills, and install the third-party plugins, skills and CLI tools listed in
   setup/third-party.json, through setup/install.sh. Also adds a new third-party
   skill or plugin to that list (find its source, pin a commit, install it), and
-  finds installed skills nobody recorded. Use when the user says "set up my
-  skills", "install my third-party skills", "new machine", "add this skill to my
-  setup", "add <skill URL> to the list", "what skills aren't tracked", or
+  finds installed skills nobody recorded, and makes merged skills live here and
+  on the user's other machines. Use when the user says "set up my
+  skills", "install my third-party skills", "new machine", "sync my skills",
+  "reload the skills", "the skills PR is merged", when a skill that should exist
+  isn't found, "add this skill to my setup", "add <skill URL> to the list", "what skills aren't tracked", or
   "setup". Never accepts a plugin's install command on the user's behalf.
 ---
 
@@ -55,6 +57,24 @@ skill no longer listed; `--check` only); exit 1 on any of the last four. Report 
 and what each needs: a tool to install, a sign-in (`glab auth login`,
 `gh auth login`), a plugin command to confirm, or a real folder in the way
 (`skipped`: it was copied in by hand; offer to list it and replace it).
+
+## Sync after a merge
+
+A merged skill is live only once the checkout the links point at has it.
+
+```bash
+"$AI/setup/sync.sh"         # this machine
+"$AI/setup/sync.sh" --all   # and every macOS or Linux machine in the machines config
+```
+
+Each machine prints `updated`, `current`, `skipped` (Windows, or no login in the
+config), `blocked`, `offline` or `failed`; exit 1 on any of the last three. Report one line per machine.
+
+- `blocked`: the checkout is on another branch, or has local commits or uncommitted edits.
+  Show them and ask; never switch, stash or discard to get past it.
+- `offline`: name it as still on the old skills, and run it again once it is back.
+- An open session may still hold the older copy of a skill it already loaded:
+  tell the user to invoke it again there.
 
 ## Add a skill or plugin
 
