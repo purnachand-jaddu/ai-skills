@@ -105,8 +105,10 @@ plus the uncommitted part, without the files step 1 leaves out) through its
 "Reviewer thread", feature `<ticket-id>` or the branch slug. Wait for its
 report before step 4. Its verdict decides: **Do not merge** counts as a failed
 check (Draft); the findings of **Merge after fixes** and **Mergeable** go in the
-plan for the user to decide, with the verdict first; pre-authorised, the MR
-opens ready and those findings go in the step 7 report.
+plan for the user to decide, with the verdict first. Pre-authorised, don't hand
+them back as a question: fix every verified finding in this MR's scope, minor
+ones too, re-run the checks and review the fix once. The step 7 report lists only
+the findings you left, each with why (out of scope, disagreed, needs a decision).
 
 ## 4. Propose the plan
 
@@ -245,6 +247,10 @@ Without asking, as soon as the MR exists:
    step 3 review, end its first message with `review of <pushed sha>: <report
    file>`, so it doesn't review that head again.
 3. Report that it is running, where, and that the user can stop it.
+
+**Every later push to this MR** ends with the description matching the new head:
+re-read it, and rewrite what the push made untrue (what changed, test results,
+open findings, screenshots) in the same turn. Then nudge the monitor.
 
 ## 7. Report
 
