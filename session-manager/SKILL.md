@@ -58,11 +58,22 @@ and quirks in `agents.md`. Default agent: `claude`.
 | `stop(helper)` | `$SM stop NAME` | Ends a helper and removes it; only helpers this skill started |
 | `self()` | `$SM self` | This session's own address |
 | forget | `$SM forget NAME` | Drops a helper from the T3 registry and removes its worktree, once its thread is archived |
+| clean worktrees | `$SM clean-worktrees --cwd REPO [--apply]` | Lists the worktrees that hold nothing and why the others stay; `--apply` removes them. Branches always stay |
 | `report_command(caller)` | `$SM report-cmd [--caller ADDR]` | The command a helper runs to send one line to the caller |
 | envelope | `$SM envelope --feature F --role R --task-id ID --task T --scope S --rules "…"` | Prints the task envelope below, with the report command filled in |
 
 Write a long first message or task to a file and pass `--message-file`, so
 quotes and newlines survive.
+
+## Worktrees past the ceiling
+
+`start` warns when one more checkout passes the ceiling. Run
+`$SM clean-worktrees --cwd <repo>`; when the user's instructions pre-authorise
+removing them, add `--apply` and go on, otherwise ask once with the list. It
+removes only a worktree that is clean, fully in the default branch, idle for 24
+hours, unlocked, with no process in it and no ignored file outside
+dependency and cache folders such as `node_modules`. Never get past a `kept` line with `--force`: show its
+reason, and ask about those only if still over the ceiling.
 
 ## The task envelope
 
