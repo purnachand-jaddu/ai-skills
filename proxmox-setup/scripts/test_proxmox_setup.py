@@ -14,6 +14,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
+import build_template as bt
 import proxmox_setup as ps
 
 
@@ -168,15 +169,33 @@ class Setup(unittest.TestCase):
         post.assert_not_called()
 
     def test_apply_stops_before_changing_anything_when_rights_are_shared(self):
-        admin, group, role = Fake(), Fake(), Fake()
-        admin.users = group.users = ["verifier@pve"]
+        admin, wide, group, role = Fake(), Fake(), Fake(), Fake()
+        admin.users = wide.users = group.users = ["verifier@pve"]
+        wide.grants = [{"path": "/pool/verifier", "ugid": "verifier@pve", "roleid": "Administrator"}]
         admin.grants = [{"path": "/", "ugid": "verifier@pve", "roleid": "Administrator"}]
         group.groups = ["admins"]
         role.grants = [{"path": "/vms", "ugid": "someone@pve", "roleid": "VerifierRole"}]
-        for fake, want in [(admin, "already has other rights"), (group, "already has other rights"), (role, "also held by")]:
+        for fake, want in [(admin, "already has other rights"), (wide, "Administrator on /pool/verifier"), (group, "already has other rights"), (role, "also held by")]:
             code, _, err = self.run_cmd(fake, "apply")
             self.assertEqual((code, fake.writes), (1, []))
             self.assertIn(want, err)
+
+    def test_apply_refuses_a_user_outside_the_pve_realm(self):
+        fake = Fake()
+        code, _, err = self.run_cmd(fake, "apply", "--user", "root@pam")
+        self.assertEqual((code, fake.writes), (1, []))
+        self.assertIn("pve realm", err)
+
+    def test_template_build_waits_for_tasks_and_reports_a_failed_one(self):
+        c = mock.Mock()
+        c.call.return_value = {"status": "stopped", "exitstatus": "OK"}
+        bt.finish(c, "pve", None)
+        c.call.assert_not_called()
+        bt.finish(c, "pve", "UPID:pve:1")
+        c.call.assert_called_once()
+        c.call.return_value = {"status": "stopped", "exitstatus": "can't lock file"}
+        with self.assertRaisesRegex(ps.Stop, "can't lock file"):
+            bt.finish(c, "pve", "UPID:pve:1")
 
     def test_apply_can_be_rerun_on_its_own_user(self):
         fake = Fake(token_exists=True)

@@ -150,14 +150,16 @@ def ensure(existing, key, name, create):
     return True
 
 
-def refuse_wider_rights(c, uid, quoted, role, paths):
+def refuse_wider_rights(c, uid, quoted, role, expected):
     """The token gets all its user's rights, and a role change reaches everyone who holds it, so stop when either is shared."""
+    if not uid.endswith("@pve"):  # root@pam has every right without a grant to show for it
+        raise Stop(f"--user must be a user of its own in the pve realm, such as verifier@pve, not {uid}")
     grants = c.call("GET", "/access/acl")
     if uid in [u["userid"] for u in c.call("GET", "/access/users")]:
-        extra = sorted(g["path"] for g in grants if g["ugid"] == uid and g["path"] not in paths)
+        extra = sorted(f"{g['roleid']} on {g['path']}" for g in grants if g["ugid"] == uid and (g["path"], g["roleid"]) not in expected)
         groups = c.call("GET", f"/access/users/{quoted}").get("groups") or []
         if extra or groups:
-            raise Stop(f"{uid} already has other rights, which the token would get too (paths {extra}, groups {groups}); choose another --user")
+            raise Stop(f"{uid} already has other rights, which the token would get too (grants {extra}, groups {groups}); choose another --user")
     holders = sorted({g["ugid"] for g in grants if g["roleid"] == role and g["ugid"] != uid})
     if holders:
         raise Stop(f"role {role} is also held by {holders}, whose rights would change; choose another --role")
@@ -170,7 +172,7 @@ def apply(c, info, a):
     uid = a.user
     privs = ",".join(role_privs(info["major"]))
     quoted = urllib.parse.quote(uid, safe="")
-    refuse_wider_rights(c, uid, quoted, a.role, {f"/pool/{a.pool}", f"/storage/{storage}", "/sdn/zones"})
+    refuse_wider_rights(c, uid, quoted, a.role, {(f"/pool/{a.pool}", a.role), (f"/storage/{storage}", "PVEDatastoreUser"), ("/sdn/zones", "PVESDNUser")})
     changed = []
     if ensure(c.call("GET", "/access/users"), "userid", uid, lambda: c.call("POST", "/access/users", userid=uid, comment="Automation for disposable VMs")):
         changed.append("user")
