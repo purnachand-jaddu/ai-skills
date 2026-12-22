@@ -197,6 +197,14 @@ class Setup(unittest.TestCase):
         with self.assertRaisesRegex(ps.Stop, "can't lock file"):
             bt.finish(c, "pve", "UPID:pve:1")
 
+    def test_template_build_reports_a_missing_password_file(self):
+        args = ["--url", "http://127.0.0.1:1", "--password-file", "/nonexistent", "--fingerprint", "0", "--storage", "s", "--bridge", "b",
+                "--image-url", "https://x.example/i.img", "--sha256", "0", "--ip", "10.0.0.2/24", "--gateway", "10.0.0.1", "--ssh-key", "k"]
+        err = io.StringIO()
+        with mock.patch("sys.argv", ["build_template.py", *args]), contextlib.redirect_stderr(err):
+            self.assertEqual(bt.main(), 1)
+        self.assertIn("/nonexistent", err.getvalue())
+
     def test_apply_can_be_rerun_on_its_own_user(self):
         fake = Fake(token_exists=True)
         fake.users = ["verifier@pve"]

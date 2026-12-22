@@ -108,6 +108,7 @@ tunnel leaves its DNS records behind: list those too.
 | `authentication failed` | Wrong password, or a realm other than `pam` | Retry through the secret prompt; set `--login user@realm` if needed |
 | `fingerprint mismatch` | A different certificate answered | Stop and ask the user. Do not retry without the pin |
 | `already has other rights`, `also held by` | The user or role is shared, so the token would get more than its pool, or others would change | Pick another `--user` or `--role` |
+| `in the pve realm` | `--user` names a login such as `root@pam`, whose token would hold every right | Use a user of its own, such as `verifier@pve` |
 | `pick a storage` | Several storages could hold VM disks | Ask the user which one |
 | `no KVM` | Virtualization is off in the BIOS, or this is a nested host | Tell the user. VMs would be too slow to test on |
 
