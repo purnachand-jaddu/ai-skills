@@ -67,8 +67,9 @@ element):
 - **Native, Linux and Windows desktops:** an SSH session can't see the user's
   desktop. Ask the user to take them, naming each file, the variant to set and
   the theme, or skip that platform and say so.
-- **Mobile:** the device's bound `agent-device` command (from `device_open`)
-  sets light and dark appearance, then `device_screenshot`.
+- **Mobile:** switch light and dark with the bound `agent-device` command
+  from `device_open` (its `help` lists a setting for it), or in the device's
+  Settings app, then `device_screenshot`.
 - Include the states the change touches: long text, the empty state, two
   stacked at once.
 

@@ -44,7 +44,7 @@ Goal: <metric> of <what> < <number> <unit>, measured by <command> on <machine>
     minimal image without the `time` package, poll `VmHWM` in
     `/proc/<pid>/status` every 100 ms while it runs and keep the last value);
     Windows, the same loop in PowerShell: `$p = Start-Process -PassThru <cmd>;
-    while (!$p.HasExited) { $p.Refresh(); $peak = $p.PeakWorkingSet64; Start-Sleep -m 100 }`;
+    while (!$p.HasExited) { try { $p.Refresh(); $peak = $p.PeakWorkingSet64 } catch {}; Start-Sleep -m 100 }`;
   - size, exact, never a rounded `-h` form: `du -sk` (KiB), `stat -f %z`
     (macOS) or `stat -c %s` (Linux) for bytes, `docker image inspect --format
     '{{.Size}}'` (bytes);
