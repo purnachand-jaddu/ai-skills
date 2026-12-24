@@ -2,14 +2,14 @@
 name: machines
 description: >-
   Use when something has to happen on one of the user's own machines, or a
-  machine has to be connected: "run this on my Mac", "e2e on a real Mac", "test
-  it on the Windows box", "which of my machines can…", "copy the build to the
-  Mac", "is my Mac online", "add a machine", "connect my server to T3", "link
-  both ways", "create this project on the server", "I don't see the machine in
-  the app", "the environment is missing on my phone", "T3 broke after the
-  update", or "machines". Connects over Tailscale SSH or T3 Code. For
-  configuring Tailscale itself (ACLs, exit nodes, Serve, Funnel), use the
-  `tailscale` skill.
+  machine has to be connected: "run this on my Mac", "which of my machines
+  can…", "copy the build to the Mac", "is my Mac online", "add a machine",
+  "connect my server to T3", "link both ways", "create this project on the
+  server", "I don't see the machine in the app", "the environment is missing on
+  my phone", "T3 broke after the update", or "machines". Connects over
+  Tailscale SSH or T3 Code. To try a build across machines (install, check,
+  restore), use `device-test`. For configuring Tailscale itself (ACLs, exit
+  nodes, Serve, Funnel), use the `tailscale` skill.
 ---
 
 # Machines
