@@ -18,6 +18,8 @@ flowchart TD
     setup[setup]
     devtest[device-test]
     grill[feature-grill]
+    perf[perf-goal]
+    variants[ui-variants]
   end
   subgraph services["Shared services"]
     tickets[ticket-manager]
@@ -44,6 +46,8 @@ flowchart TD
   devtest -->|reach, copy, sudo| machines
   grill -->|brief to ticket| tickets
   grill -->|which machines| machines
+  perf -->|per-platform runs| machines
+  variants -->|native test builds| devtest
 ```
 
 Every skill loads `skill-improve` when its output misses. `whatsapp-backup`, `oss-explore` and `proxmox-setup` have no other links.
