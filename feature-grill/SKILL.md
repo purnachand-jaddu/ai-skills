@@ -6,7 +6,8 @@ description: >-
   we make it…", "lets make these changes", "set this a goal and work on it",
   "create me a plan for this", "grill me", or "feature-grill". Also when a
   feature grows out of a diagnosis ("fix it so that…"). Not for questions,
-  "what are my options" research, bug diagnosis, a one-line change with no
+  "what are my options" research, bug diagnosis, a numeric goal with no
+  feature choice (`perf-goal`), a one-line change with no
   choice in it, or a delegated child or helper session (it lists its open
   decisions in its report instead).
 ---
@@ -108,11 +109,11 @@ often skipping it cost this user a rework:
 6. **What the user sees.** Which surface (menu, small window, full window),
    wording, placement, size, click, dismiss, grouping, what is already shown
    elsewhere and should not repeat, and the empty, slow and failed states (§8).
-   For anything visual, ask for a reference app, or offer a mock-up or two
-   variants (light and dark, each platform) before building.
+   For anything visual, ask for a reference app, or offer variants through
+   `ui-variants` before building.
 7. **The success check.** A measurable target with its number (size, memory,
    time) and the test that proves it: which kind (golden, CSV corpus, module,
-   e2e), written failing first.
+   e2e), written failing first. Working toward the number is `perf-goal`.
 8. **Config and precedence.** Env, file, flag: which wins, and what two
    conflicting inputs do.
 9. **Rollout.** Live change or behind a flag: recommend live, and name
