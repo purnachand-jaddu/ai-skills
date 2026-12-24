@@ -43,8 +43,10 @@ Goal: <metric> of <what> < <number> <unit>, measured by <command> on <machine>
     bytes); `/usr/bin/time -v` (Linux, maximum resident set size, KB; on a
     minimal image without the `time` package, poll `VmHWM` in
     `/proc/<pid>/status` every 100 ms while it runs and keep the last value);
-    Windows, the same loop in PowerShell: `$p = Start-Process -PassThru <cmd>;
-    while (!$p.HasExited) { try { $p.Refresh(); $peak = $p.PeakWorkingSet64 } catch {}; Start-Sleep -m 100 }`;
+    Windows, the same loop in PowerShell: `$peak = 0; $n = 0; $p = Start-Process -PassThru <cmd>;
+    while (!$p.HasExited) { try { $p.Refresh(); $peak = [math]::Max([long]$peak, [long]$p.PeakWorkingSet64); $n++ } catch {}; Start-Sleep -m 100 }`;
+    fewer than 3 samples (`$n`) means the run was too short to catch its
+    peak: say so rather than report it. Same for the Linux poll;
   - size, exact, never a rounded `-h` form: `du -sk` (KiB), `stat -f %z`
     (macOS) or `stat -c %s` (Linux) for bytes, `docker image inspect --format
     '{{.Size}}'` (bytes);
