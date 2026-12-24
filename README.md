@@ -17,6 +17,7 @@ flowchart TD
     verifier[pr-verifier]
     setup[setup]
     devtest[device-test]
+    grill[feature-grill]
   end
   subgraph services["Shared services"]
     tickets[ticket-manager]
@@ -41,6 +42,8 @@ flowchart TD
   verifier -->|acceptance criteria| tickets
   setup -->|list changes| raise
   devtest -->|reach, copy, sudo| machines
+  grill -->|brief to ticket| tickets
+  grill -->|which machines| machines
 ```
 
 Every skill loads `skill-improve` when its output misses. `whatsapp-backup`, `oss-explore` and `proxmox-setup` have no other links.
