@@ -68,13 +68,15 @@ Check: `ssh $O "$H" 'net session >nul 2>&1 && echo elevated || echo limited'`.
 - `limited`, or anything else (a PowerShell default shell can't parse that line): ask the user to run it in their own admin terminal, and give the
   exact command.
 
-## Example: daemon latency e2e on a real Mac
+## Example: time a daemon over SSH on a real Mac
 
 Does a change to a daemon (new binary and launchd plist) keep its local
 health endpoint fast while it is busy? Time it on the installed daemon, then
 on the new one, on the config's macOS e2e machine. The swap replaces two
 installed files, so it needs the user's yes (SKILL.md, "Change something installed"), asked up front with the
 sudo secret. Names, paths and the port come from the project being tested.
+A full build test across machines, with the old version put back, is
+`device-test`'s job.
 
 ```bash
 H=<login>@<mac>; O="-o BatchMode=yes -o ConnectTimeout=10"   # from the config, checked first
