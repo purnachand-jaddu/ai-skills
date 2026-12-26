@@ -58,6 +58,8 @@ link_doc CODING_STANDARD.md "$HOME/.claude" CLAUDE.md "@CODING_STANDARD.md"
 link_doc CODING_STANDARD.md "$HOME/.codex" AGENTS.md "Follow the coding standard in ~/.codex/CODING_STANDARD.md; read it before you write code."
 link_doc RESEARCH.md "$HOME/.claude" CLAUDE.md "Before you state facts that change over time (prices, versions, licences), check a claim, compare options or settle feasibility, read ~/.claude/RESEARCH.md and follow it."
 link_doc RESEARCH.md "$HOME/.codex" AGENTS.md "Before you state facts that change over time (prices, versions, licences), check a claim, compare options or settle feasibility, read ~/.codex/RESEARCH.md and follow it."
+grep -qx '## 16. Autonomous Mode (T3 Threads)' "$HOME/.claude/CLAUDE.md" 2>/dev/null &&
+  echo "warning: ~/.claude/CLAUDE.md still holds pasted working rules: delete them, WORKING_RULES.md is imported" >&2
 
 [ "${1:-}" != --links-only ] || exit 0
 

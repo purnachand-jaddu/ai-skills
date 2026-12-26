@@ -60,6 +60,8 @@ for f in WORKING_RULES CODING_STANDARD; do # after a reinstall on both machines
   check "$f named once for Codex" '^1$' "$(grep -c "~/.codex/$f.md" "$T/far/.codex/AGENTS.md")"
   check "$f readable by Claude and Codex" '^2$' "$(cat "$T"/far/.{claude,codex}/$f.md | grep -cxF "$(head -1 "$SRC/$f.md")")"
 done
+echo '## 16. Autonomous Mode (T3 Threads)' >> "$T/here/.claude/CLAUDE.md"
+check "pasted rules flagged" 'still holds pasted working rules' "$(run)"
 
 mkdir new-skill; printf -- '---\nname: new-skill\ndescription: x\n---\n' > new-skill/SKILL.md
 git add new-skill; "${G[@]}" commit -qm new; git push -q origin main
