@@ -45,6 +45,11 @@ HOME=$T/far bash -c "\${@: -1}"
 STUB
 chmod +x "$T/ssh"
 
+for f in WORKING_RULES CODING_STANDARD; do
+  check "$f imported once for Claude" '^1$' "$(grep -cx "@$f.md" "$T/far/.claude/CLAUDE.md")"
+  check "$f readable by Claude and Codex" '^2$' "$(cat "$T"/far/.{claude,codex}/$f.md | grep -cxF "$(head -1 "$SRC/$f.md")")"
+done
+
 out=$(run --all)
 check "nothing new" '^current ' "$out"
 check "other machine" '^far: current ' "$out"
