@@ -91,7 +91,7 @@ commands are in `Makefile`, `lefthook.yml` / `.pre-commit-config.yaml`,
 | Coverage | the repo's coverage command for the changed module, vs the same run on `origin/<target>` (scratch worktree) | drop > 0.5 pp, or below a floor the repo declares. Not measurable: say so, not a failure |
 | Conflicts | `git merge-tree --write-tree origin/<target> HEAD` | conflicts listed |
 | Diff hygiene | read `git diff origin/<target>...` plus the uncommitted part going in | debug leftovers (`console.log`, `fmt.Println` in library code, `print(`), commented-out code, TODO/FIXME without an issue, secrets or tokens, large/binary files, hand-edited generated files |
-| House style | the user's and the repo's `CLAUDE.md` | comments longer than one line, unrelated edits, AI trailers |
+| House style | the user's `WORKING_RULES.md` and the repo's `CLAUDE.md` | comments longer than one line, unrelated edits, AI trailers |
 
 Formatting is fixed without asking, only in files going into this MR; list them
 in the plan. Other fixes (a debug line, a lint error) need a yes; otherwise

@@ -13,7 +13,7 @@ description: >-
 # Perf goal
 
 Reach a measured number, change by change, with the same measurement before
-and after each one. CLAUDE.md §6 as a loop: no change without a number, no
+and after each one. WORKING_RULES.md §6 as a loop: no change without a number, no
 claim without the method behind it.
 
 ## 1. Pin the goal

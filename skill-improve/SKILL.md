@@ -45,7 +45,7 @@ unclear. Read its whole `SKILL.md` and any file it points to.
 |---|---|
 | the skill's procedure: a wrong step, a missing step, a rule it skipped, a bad default | edit the skill (continue) |
 | this one task only ("not this time", a one-off preference) | no edit; redo the task |
-| how Claude works in general (tone, comments, git habits) | a memory, not the skill; say so and offer it |
+| how Claude works in general (tone, comments, git habits) | `WORKING_RULES.md` in the ai-skills repo, through an MR, so every machine gets it; a memory only for what is true on this machine |
 | a fact about a repo | that repo's `CLAUDE.md`, through an MR |
 | a skill that already says the right thing and wasn't followed | no new rule; make the existing one harder to miss (move it up, bold it, put it in Ground rules) |
 
