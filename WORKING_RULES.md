@@ -4,7 +4,7 @@ Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-s
 
 **Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
 
-**Precedence.** What you tell me in the conversation beats everything written here. For facts about a codebase - structure, conventions, tooling, style - the most specific project file wins (a module's `CLAUDE.md` over the repo's, over this file). For how I *work* - the sections below - this file wins; project memory adds specifics but never overrides it. If a conflict is real rather than a detail, name it instead of picking silently.
+**Precedence.** What you tell me in the conversation beats everything written here. For facts about a codebase - structure, conventions, tooling, style - the most specific project file wins (a module's `CLAUDE.md` or `AGENTS.md` over the repo's, over this file). For how I *work* - the sections below - this file wins; project memory adds specifics but never overrides it. If a conflict is real rather than a detail, name it instead of picking silently.
 
 ## 1. Think Before Coding
 
@@ -180,7 +180,7 @@ These are expensive to reverse and usually not mine to choose.
 
 **In a T3 thread, decide and keep going. Ask only when a wrong guess is expensive to undo.**
 
-You are in a T3 thread when `mcp__t3-code__*` tools are available, or `CLAUDE_CODE_ENTRYPOINT=t3-code`. There, this section overrides the asking rules in §1, §13, §14 and §15:
+You are in a T3 thread when T3 Code's tools (the `t3-code` MCP server, `mcp__t3-code__*` in Claude) are available, or `CLAUDE_CODE_ENTRYPOINT=t3-code`. There, this section overrides the asking rules in §1, §13, §14 and §15:
 
 - **Decide reversible choices yourself.** Ambiguity, interpretations, design tradeoffs, naming, structure, missing constraints: pick the most sensible option, state the assumption in one line, continue. Collect assumptions in the final summary. Except `feature-grill`: its questions go to the user.
 - **Don't ask, do:** skip the ticket question; finish the task instead of pausing for "shall I continue?"; run checks, tests and reviews on your own judgement.
