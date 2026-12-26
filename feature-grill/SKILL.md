@@ -21,7 +21,7 @@ user has had to correct after the fact.
 
 - **For features, this replaces `superpowers:brainstorming` and `grilling`:**
   don't load them as well.
-- **In a T3 thread it is the exception to autonomous mode (CLAUDE.md §16):**
+- **In a T3 thread it is the exception to autonomous mode (WORKING_RULES.md §16):**
   "decide reversible choices yourself" does not cover the branches below; put
   them to the user.
 - **Git, MR and ticket steps are not grill questions.** They follow §14, or

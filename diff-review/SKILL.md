@@ -116,8 +116,8 @@ Then scan the diff for:
 - secrets or tokens, large or binary files, generated files edited by hand;
 - AI attribution in commits or the MR description (`Co-authored-by: Claude`,
   `Generated with`) when the user's rules forbid it;
-- breaks of the repo's and the user's `CLAUDE.md` style rules (for example
-  one-line comments).
+- breaks of the repo's `CLAUDE.md` and the user's `WORKING_RULES.md` style
+  rules (for example one-line comments).
 
 **Repo review skills**, on every review, a re-review of a few commits too. List
 the repo's skills, at the target for a branch or MR review:
