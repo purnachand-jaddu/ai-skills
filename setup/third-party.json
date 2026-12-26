@@ -9,7 +9,6 @@
   ],
   "plugins": [
     "superpowers@claude-plugins-official",
-    "vercel@claude-plugins-official",
     "figma@claude-plugins-official",
     "frontend-design@claude-plugins-official",
     "gopls-lsp@claude-plugins-official",
