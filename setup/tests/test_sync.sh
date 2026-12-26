@@ -45,11 +45,6 @@ HOME=$T/far bash -c "\${@: -1}"
 STUB
 chmod +x "$T/ssh"
 
-for f in WORKING_RULES CODING_STANDARD; do
-  check "$f imported once for Claude" '^1$' "$(grep -cx "@$f.md" "$T/far/.claude/CLAUDE.md")"
-  check "$f readable by Claude and Codex" '^2$' "$(cat "$T"/far/.{claude,codex}/$f.md | grep -cxF "$(head -1 "$SRC/$f.md")")"
-done
-
 out=$(run --all)
 check "nothing new" '^current ' "$out"
 check "other machine" '^far: current ' "$out"
@@ -59,6 +54,12 @@ check "windows skipped" '^skipped +win: windows' "$out"
 check "no login skipped" '^skipped +nologin' "$out"
 check "a machine missed fails the run" '^exit 1' "$out"
 check "alone, all is well" '^exit 0' "$(run)"
+
+for f in WORKING_RULES CODING_STANDARD; do # after a reinstall on both machines
+  check "$f imported once for Claude" '^1$' "$(grep -cx "@$f.md" "$T/far/.claude/CLAUDE.md")"
+  check "$f named once for Codex" '^1$' "$(grep -c "~/.codex/$f.md" "$T/far/.codex/AGENTS.md")"
+  check "$f readable by Claude and Codex" '^2$' "$(cat "$T"/far/.{claude,codex}/$f.md | grep -cxF "$(head -1 "$SRC/$f.md")")"
+done
 
 mkdir new-skill; printf -- '---\nname: new-skill\ndescription: x\n---\n' > new-skill/SKILL.md
 git add new-skill; "${G[@]}" commit -qm new; git push -q origin main

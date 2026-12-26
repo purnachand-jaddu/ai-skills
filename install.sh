@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Symlink every skill into ~/.claude/skills (and ~/.codex/skills when Codex is installed), link WORKING_RULES.md, CODING_STANDARD.md and RESEARCH.md for Claude and Codex, seed the ticket-manager and machines configs, then run setup/install.sh. --links-only skips that last step.
-# Safe to re-run. Never overwrites a real (non-symlink) directory or an existing config; only appends one line to CLAUDE.md / AGENTS.md.
+# Safe to re-run. Never overwrites a real (non-symlink) directory or an existing config; only appends one line per linked doc to CLAUDE.md / AGENTS.md.
 set -euo pipefail
 AI="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 SKILLS_DIR="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
