@@ -3,7 +3,7 @@ name: skill-improve
 description: >-
   Improve one of the user's own skills when its output missed: find the skill
   that produced it, decide whether the feedback belongs in that skill (or in
-  memory, a repo's CLAUDE.md, or nowhere), turn the complaint into a general
+  WORKING_RULES.md, memory, a repo's CLAUDE.md, or nowhere), turn the complaint into a general
   rule, and propose the smallest edit as a diff applied only on the user's yes.
   Then offer to redo the task. Use when the user says "that's not what I
   wanted", "the skill got this wrong", "improve the skill", "update pr-raise so
@@ -94,7 +94,7 @@ Diff applied · logged in pr-raise/CHANGELOG.md · redo the MR now?
   adding anything.
 - **Skill past ~200 lines:** propose consolidating it instead of adding another
   rule.
-- **Feedback contradicts a rule the user set earlier** (in the skill, a memory
-  or a CLAUDE.md): name both and ask which wins; don't pick silently.
+- **Feedback contradicts a rule the user set earlier** (in the skill, a memory,
+  WORKING_RULES.md or a CLAUDE.md): name both and ask which wins; don't pick silently.
 - **The miss came from a tool or environment** (auth, a blocked fetch, a crash),
   not the skill: no skill edit; fix or report the environment.
