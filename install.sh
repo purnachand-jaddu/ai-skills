@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Symlink every skill into ~/.claude/skills (and ~/.codex/skills when Codex is installed), link CODING_STANDARD.md and RESEARCH.md for Claude and Codex, seed the ticket-manager and machines configs, then run setup/install.sh. --links-only skips that last step.
-# Safe to re-run. Never overwrites a real (non-symlink) directory or an existing config; only appends one line to CLAUDE.md / AGENTS.md.
+# Symlink every skill into ~/.claude/skills (and ~/.codex/skills when Codex is installed), link WORKING_RULES.md, CODING_STANDARD.md and RESEARCH.md for Claude and Codex, seed the ticket-manager and machines configs, then run setup/install.sh. --links-only skips that last step.
+# Safe to re-run. Never overwrites a real (non-symlink) directory or an existing config; only appends one line per linked doc to CLAUDE.md / AGENTS.md.
 set -euo pipefail
 AI="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 SKILLS_DIR="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
@@ -52,10 +52,14 @@ link_doc() {
   touch "$dir/$file"
   grep -qxF "$line" "$dir/$file" || { printf '\n%s\n' "$line" >> "$dir/$file"; echo "added $doc to $dir/$file"; }
 }
+link_doc WORKING_RULES.md "$HOME/.claude" CLAUDE.md "@WORKING_RULES.md"
+link_doc WORKING_RULES.md "$HOME/.codex" AGENTS.md "Follow the working rules in ~/.codex/WORKING_RULES.md; read them at the start of every session."
 link_doc CODING_STANDARD.md "$HOME/.claude" CLAUDE.md "@CODING_STANDARD.md"
 link_doc CODING_STANDARD.md "$HOME/.codex" AGENTS.md "Follow the coding standard in ~/.codex/CODING_STANDARD.md; read it before you write code."
 link_doc RESEARCH.md "$HOME/.claude" CLAUDE.md "Before you state facts that change over time (prices, versions, licences), check a claim, compare options or settle feasibility, read ~/.claude/RESEARCH.md and follow it."
 link_doc RESEARCH.md "$HOME/.codex" AGENTS.md "Before you state facts that change over time (prices, versions, licences), check a claim, compare options or settle feasibility, read ~/.codex/RESEARCH.md and follow it."
+grep -qx '## 16. Autonomous Mode (T3 Threads)' "$HOME/.claude/CLAUDE.md" 2>/dev/null &&
+  echo "warning: ~/.claude/CLAUDE.md still holds pasted working rules: delete them, WORKING_RULES.md is imported" >&2
 
 [ "${1:-}" != --links-only ] || exit 0
 

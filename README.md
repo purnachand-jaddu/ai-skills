@@ -62,7 +62,7 @@ $EDITOR ~/.config/machines/config.toml         # your tailnet machines: login, r
 
 After a skills PR merges, `setup/sync.sh --all` makes it live here and on every online machine in the machines config.
 
-`install.sh` links the skills into `~/.codex/skills` too when Codex is installed. It also links `CODING_STANDARD.md` into `~/.claude` and `~/.codex` and adds one line that points to it: `@CODING_STANDARD.md` in `~/.claude/CLAUDE.md`, a read-this line in `~/.codex/AGENTS.md`. `RESEARCH.md` is linked the same way, with a read-this line in both files and no import, so it loads only when there is research to do. Edit both here, not the links.
+`install.sh` links the skills into `~/.codex/skills` too when Codex is installed. It also links `WORKING_RULES.md` (how agents work with me) and `CODING_STANDARD.md` into `~/.claude` and `~/.codex` and adds one line that points to each: `@WORKING_RULES.md` and `@CODING_STANDARD.md` in `~/.claude/CLAUDE.md`, read-this lines in `~/.codex/AGENTS.md`. `RESEARCH.md` is linked the same way, with a read-this line in both files and no import, so it loads only when there is research to do. Edit all three here, not the links; `CLAUDE.md` itself keeps only these lines and what is true for one machine.
 
 Third-party plugins, skills and CLI tools are listed in `setup/third-party.json`; `setup/install.sh` installs them (`--check` only reports, and lists skill folders nobody recorded). Ask the `setup` skill to add one.
 
