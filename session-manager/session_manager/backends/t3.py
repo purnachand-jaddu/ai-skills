@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -14,7 +15,8 @@ POLL_SECONDS = 5
 
 
 def cli_path() -> str:
-    return os.environ.get("T3CODE_CLI_PATH") or str(Path.home() / ".t3" / "bin" / "t3")
+    own = Path.home() / ".t3" / "bin" / "t3"
+    return os.environ.get("T3CODE_CLI_PATH") or (not own.exists() and shutil.which("t3")) or str(own)
 
 
 def run(args: list[str], want_json: bool = True):

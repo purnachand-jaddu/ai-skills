@@ -2,7 +2,7 @@ import argparse
 import json
 import sys
 
-from . import core, worktrees
+from . import core, workflows, worktrees
 from .interface import SessionBackend, SessionError
 
 
@@ -49,6 +49,7 @@ def parse_args(argv):
         e.add_argument(flag, required=True)
     e.add_argument("--rules", default="")
     e.add_argument("--caller")
+    workflows.add_parser(sub)
     return p.parse_args(argv)
 
 
@@ -99,12 +100,16 @@ def main(argv=None, backend: SessionBackend | None = None) -> int:
         if args.op == "clean-worktrees":  # plain git: works outside any harness
             print(json.dumps(worktrees.clean(args.cwd, args.apply, args.idle_hours), indent=2))
             return 0
+        if args.op == "workflow":  # T3 only, from any session or none
+            print(json.dumps(workflows.dispatch(args), indent=2))
+            return 0
         if backend is None:
             from .backends import load_backend
             backend = load_backend()
         out = dispatch(args, backend)
     except SessionError as err:
-        print(json.dumps({"error": str(err)}), file=sys.stderr)
+        refused = {"refused": True} if isinstance(err, workflows.Refused) else {}
+        print(json.dumps({"error": str(err), **refused}), file=sys.stderr)
         return 1
     print(out if isinstance(out, str) else json.dumps(out, indent=2))
     return 0
