@@ -10,11 +10,15 @@ class TicketError(Exception):
 class TicketBackend(ABC):
     """The operations ticket-manager needs, implemented once per tracker.
 
-    A ticket is a dict: {id, key, title, description, status, project_id, url}; a column is
-    {slug, name, is_final}.
+    A ticket is a dict: {id, key, title, description, status, project_id, url}, plus assignee_id
+    from `get`; a column is {slug, name, is_final}.
     """
 
     name: str
+
+    @abstractmethod
+    def me(self) -> dict:
+        """The person the credentials belong to: {id, name}."""
 
     @abstractmethod
     def get(self, key: str) -> dict:
@@ -50,7 +54,7 @@ class TicketBackend(ABC):
 
     @abstractmethod
     def history(self, ticket_id: str) -> list[dict]:
-        """Comments and activity, oldest first: {at, by, kind, text}."""
+        """Comments and activity, oldest first: {at, by, by_id, kind, text}."""
 
     @abstractmethod
     def relations(self, ticket_id: str) -> list[dict]:

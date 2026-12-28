@@ -84,6 +84,9 @@ class FakeBackend(TicketBackend):
         self.cols = columns
         self.moves, self.comments = [], []
 
+    def me(self):
+        return {"id": "u1", "name": "sam"}
+
     def get(self, key):
         return dict(self.ticket)
 
@@ -298,6 +301,16 @@ class KaneoTest(unittest.TestCase):
         b = self.backend([(200, {}, json.dumps([{"createdAt": "2026-11-02", "content": "c", "userName": "sam"}])),
                           (200, {}, json.dumps([{"createdAt": "2026-11-01", "type": "status_changed", "content": "a"}]))])
         self.assertEqual([e["kind"] for e in b.history("t1")], ["status_changed", "comment"])
+
+    def test_whose_ticket_it_is_and_who_wrote_what_can_be_told_apart(self):
+        b = self.backend([(200, {}, json.dumps({"id": "u1", "name": "sam", "role": "user"})),
+                          (200, {}, json.dumps({"id": "t1", "title": "x", "status": "to-do", "assigneeId": "u1"})),
+                          (200, {}, json.dumps([{"createdAt": "2026-11-02", "content": "c", "userName": "sam", "userId": "u1"}])),
+                          (200, {}, json.dumps([{"createdAt": "2026-11-01", "type": "created", "userId": "u2"}]))])
+        self.assertEqual(cli.dispatch(cli.parse_args(["me"]), b), {"id": "u1", "name": "sam"})
+        self.assertEqual(self.calls[0][1], "https://kaneo.example/api/user/me")
+        self.assertEqual(b.get("acme-154")["assignee_id"], "u1")
+        self.assertEqual([e["by_id"] for e in b.history("t1")], ["u2", "u1"])
 
     def test_rate_limit_says_when_to_retry(self):
         b = self.backend([(429, {"Retry-After": "42"}, "{}")])

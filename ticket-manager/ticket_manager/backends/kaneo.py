@@ -102,12 +102,16 @@ class KaneoBackend(TicketBackend):
             raise TicketError(f"Kaneo {method} {path} failed ({status}): {text[:300]}")
         return json.loads(text) if text.strip() else {}
 
+    def me(self):
+        user = self.request("GET", "/user/me")
+        return {"id": user["id"], "name": user.get("name")}
+
     def get(self, key):
         task = self.request("GET", f"/task/by-ticket-id/{key}", {"workspaceId": self.workspace_id})
         return {"id": task["id"], "key": key.upper(), "title": task.get("title"),
                 "description": task.get("description") or "",
                 "status": task.get("status"), "project_id": task.get("projectId"),
-                "url": self.ticket_url(key.upper())}
+                "assignee_id": task.get("assigneeId"), "url": self.ticket_url(key.upper())}
 
     def search(self, query, limit):
         found = self.request("GET", "/search", {"q": query, "type": "tasks",
@@ -153,10 +157,10 @@ class KaneoBackend(TicketBackend):
     def history(self, ticket_id):
         comments = self.request("GET", f"/comment/{ticket_id}")
         activity = self.request("GET", f"/activity/{ticket_id}", {"limit": 100})
-        events = [{"at": c.get("createdAt"), "by": c.get("userName") or c.get("userId"), "kind": "comment",
-                   "text": c.get("content")} for c in comments]
+        events = [{"at": c.get("createdAt"), "by": c.get("userName") or c.get("userId"),
+                   "by_id": c.get("userId"), "kind": "comment", "text": c.get("content")} for c in comments]
         events += [{"at": a.get("createdAt"), "by": a.get("externalUserName") or a.get("userId"),
-                    "kind": a.get("type"), "text": a.get("content")} for a in activity]
+                    "by_id": a.get("userId"), "kind": a.get("type"), "text": a.get("content")} for a in activity]
         return sorted(events, key=lambda e: e["at"] or "")
 
     def relations(self, ticket_id):

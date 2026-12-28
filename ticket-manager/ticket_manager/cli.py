@@ -10,6 +10,7 @@ from .interface import TicketBackend, TicketError
 def parse_args(argv):
     p = argparse.ArgumentParser(prog="tm", description="Tickets linked to merge requests.")
     sub = p.add_subparsers(dest="op", required=True)
+    sub.add_parser("me")
     g = sub.add_parser("get")
     g.add_argument("key")
     s = sub.add_parser("search")
@@ -131,6 +132,8 @@ def sync(backend, args):
 
 
 def dispatch(args, backend: TicketBackend):
+    if args.op == "me":
+        return backend.me()
     if args.op == "get":
         return backend.get(args.key)
     if args.op == "search":
