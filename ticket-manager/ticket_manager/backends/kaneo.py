@@ -160,7 +160,7 @@ class KaneoBackend(TicketBackend):
         events = [{"at": c.get("createdAt"), "by": c.get("userName") or c.get("userId"),
                    "by_id": c.get("userId"), "kind": "comment", "text": c.get("content")} for c in comments]
         events += [{"at": a.get("createdAt"), "by": a.get("externalUserName") or a.get("userId"),
-                    "by_id": a.get("userId"), "kind": a.get("type"), "text": a.get("content")} for a in activity]
+                    "by_id": a.get("userId"), "kind": a.get("type"), "text": a.get("content")} for a in activity if a.get("type") != "comment"]  # listed above
         return sorted(events, key=lambda e: e["at"] or "")
 
     def relations(self, ticket_id):

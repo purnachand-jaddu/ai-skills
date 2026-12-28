@@ -312,6 +312,11 @@ class KaneoTest(unittest.TestCase):
         self.assertEqual(b.get("acme-154")["assignee_id"], "u1")
         self.assertEqual([e["by_id"] for e in b.history("t1")], ["u2", "u1"])
 
+    def test_a_comment_kaneo_also_reports_as_activity_is_listed_once(self):
+        said = {"createdAt": "2026-11-02", "content": "c", "userId": "u1"}
+        b = self.backend([(200, {}, json.dumps([said])), (200, {}, json.dumps([{**said, "type": "comment"}]))])
+        self.assertEqual([e["kind"] for e in b.history("t1")], ["comment"])
+
     def test_rate_limit_says_when_to_retry(self):
         b = self.backend([(429, {"Retry-After": "42"}, "{}")])
         with self.assertRaisesRegex(TicketError, "retry after 42 s"):
