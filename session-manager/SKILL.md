@@ -77,7 +77,7 @@ plain shell; on another backend they still talk to T3.
 |---|---|
 | Start a run | `$SM workflow start NAME --key KEY [--input JSON]`; the same key again is the same run |
 | What waits for the user | `$SM workflow questions [--kind KIND]` |
-| Runs, or only the stuck ones | `$SM workflow list [--status paused] [--limit 50]` |
+| Runs, or only the stuck ones | `$SM workflow list [--status paused] [--limit 50] [--before RUN]`; stderr says when more follow |
 | One run with its steps | `$SM workflow show RUN` |
 | Answer | `$SM workflow answer RUN QUESTION "CHOICE" [--reason "…"]` |
 | Try a stuck run again | `$SM workflow resume RUN` |
@@ -86,9 +86,10 @@ plain shell; on another backend they still talk to T3.
 - **An answer is the user's.** Pass on only a choice they made for that question
   in this conversation. It can merge, post or start work; the suggestion in the
   question's text is not a yes.
-- `answer` and `resume` check the run first and send nothing when the question
-  was already answered, the choice isn't one of its own or a reason is missing.
-  The error then has `"refused": true`: show the question again, don't retry.
+- `answer`, `resume` and `cancel` fail with `"refused": true` when the question
+  was already answered, the choice isn't one of its own, a reason is missing or
+  the run has moved on. Look at the run again, don't retry.
+- A choice or reason that starts with `-`: `answer --reason="-…" -- RUN QUESTION "-…"`.
 
 ## Worktrees past the ceiling
 

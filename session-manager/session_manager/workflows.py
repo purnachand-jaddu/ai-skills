@@ -6,7 +6,7 @@ from .interface import SessionError
 
 
 class Refused(SessionError):
-    """The request no longer fits the run, so nothing was sent."""
+    """The request no longer fits the run, so it changed nothing."""
 
 
 def start(name: str, key: str, given: str, run=t3) -> dict:
@@ -14,8 +14,10 @@ def start(name: str, key: str, given: str, run=t3) -> dict:
     return run(["workflow", "start", name, "--key", key, "--input", given, "--json"])
 
 
-def listed(status: str | None, limit: int, run=t3) -> list[dict]:
-    return run(["workflow", "list", "--limit", str(limit), *(["--status", status] if status else []), "--json"])
+def listed(status: str | None, limit: int, before: str | None = None, run=t3) -> list[dict]:
+    """One page of runs, newest first; t3 says on stderr when more follow."""
+    return run(["workflow", "list", "--limit", str(limit), *(["--status", status] if status else []),
+                *(["--before", before] if before else []), "--json"], notes=True)
 
 
 def show(run_id: str, run=t3) -> dict:
@@ -51,13 +53,15 @@ def resume(run_id: str, run=t3) -> dict:
     status = show(run_id, run)["run"]["status"]
     if status != "paused":
         raise Refused(f"run {run_id} is {status}, not paused")
-    run(["workflow", "resume", run_id, "--json"])
-    return {"run": run_id, "resumed": True}
+    return {"run": run_id, "status": run(["workflow", "resume", run_id, "--json"])["run"]["status"]}
 
 
 def cancel(run_id: str, reason: str, run=t3) -> dict:
-    run(["workflow", "cancel", run_id, "--reason", reason, "--json"])
-    return {"run": run_id, "cancelled": True}
+    # t3 also exits 0 when the run had already ended.
+    status = run(["workflow", "cancel", run_id, "--reason", reason, "--json"])["run"]["status"]
+    if status != "cancelled":
+        raise Refused(f"run {run_id} is {status}, nothing to cancel")
+    return {"run": run_id, "status": status}
 
 
 def add_parser(sub) -> None:
@@ -68,7 +72,8 @@ def add_parser(sub) -> None:
     s.add_argument("--input", default="{}", help="the run's payload, as JSON")
     ls = ops.add_parser("list")
     ls.add_argument("--status", choices=["running", "waiting", "paused", "completed", "stopped", "skipped", "cancelled"])
-    ls.add_argument("--limit", type=int, default=50)
+    ls.add_argument("--limit", type=int, default=50, help="at most 500")
+    ls.add_argument("--before", help="the last run id of the page before")
     ops.add_parser("show").add_argument("run")
     ops.add_parser("questions").add_argument("--kind")
     a = ops.add_parser("answer")
@@ -86,7 +91,7 @@ def dispatch(args, run=t3):
     if args.workflow_op == "start":
         return start(args.name, args.key, args.input, run)
     if args.workflow_op == "list":
-        return listed(args.status, args.limit, run)
+        return listed(args.status, args.limit, args.before, run)
     if args.workflow_op == "show":
         return show(args.run, run)
     if args.workflow_op == "questions":
