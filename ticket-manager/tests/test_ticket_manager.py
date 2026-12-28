@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 from unittest import mock
 
@@ -327,6 +328,20 @@ class KaneoTest(unittest.TestCase):
         self.assertEqual(self.history([{**imported, "user": {"name": "sam"}}],
                                       [{**imported, "type": "comment", "externalUserName": "alex"}, synced]),
                          [("comment", "alex", None, "old"), ("comment", "kim", None, "new")])
+
+    def test_an_outside_comment_older_than_a_hundred_changes_is_still_told_apart(self):
+        old = {"id": "c1", "createdAt": "2026-01-01", "content": "old", "userId": "u1"}
+        synced = {"id": "c2", "createdAt": "2026-01-02", "content": "synced", "userId": None, "externalUserName": "kim", "type": "comment"}
+        moves = [{"id": f"a{n}", "createdAt": "2026-11-01", "type": "status_changed", "userId": "u1"} for n in range(100)]
+        activity = [*moves, synced, {**old, "type": "comment", "externalUserName": "alex"}]  # newest first
+
+        def transport(method, url, headers, body):
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            rows = [{**old, "user": {"name": "sam"}}] if "/comment/" in url else activity[:int(query["limit"][0]) if "limit" in query else None]
+            return 200, {}, json.dumps(rows)
+
+        b = KaneoBackend("https://kaneo.example/api", "ws1", "eng", key=lambda: "k", transport=transport)
+        self.assertEqual([(e["by"], e["by_id"]) for e in b.history("t1")][:2], [("alex", None), ("kim", None)])
 
     def test_rate_limit_says_when_to_retry(self):
         b = self.backend([(429, {"Retry-After": "42"}, "{}")])

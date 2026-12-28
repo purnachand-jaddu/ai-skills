@@ -156,7 +156,7 @@ class KaneoBackend(TicketBackend):
 
     def history(self, ticket_id):
         comments = self.request("GET", f"/comment/{ticket_id}")
-        activity = self.request("GET", f"/activity/{ticket_id}", {"limit": 100})
+        activity = self.request("GET", f"/activity/{ticket_id}")  # no limit: with one, only the newest
         listed = {c["id"] for c in comments}
         # Activity repeats each comment and alone names an outside author, whose userId is the importer's.
         outside = {a["id"]: a["externalUserName"] for a in activity if a.get("externalUserName")}
