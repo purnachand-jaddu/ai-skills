@@ -60,7 +60,7 @@ status sync, and say sync isn't supported for it.
 | A project's columns | `$TM columns <project_id>` |
 | Create (after a yes, or pre-authorised) | `$TM create --project <id> --title "…" --description-file <file>` (`-` reads stdin) |
 | Every ticket in a project | `$TM list <project_id> [--status <slug>]` (all pages) |
-| A ticket's history | `$TM history <KEY>`: comments and activity, oldest first, each `{at, by, by_id, kind, text}` |
+| A ticket's history | `$TM history <KEY>`: comments and activity, oldest first, each `{at, by, by_id, kind, text}`; `by_id` is null for someone outside the tracker |
 | A ticket's links | `$TM relations <KEY>` |
 | Comment | `$TM comment <KEY> "<markdown>"` |
 | Move outside an MR | `$TM move <KEY> <slug>` (same guards; `done` means the final column) |

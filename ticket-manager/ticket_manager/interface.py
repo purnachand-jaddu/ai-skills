@@ -54,7 +54,7 @@ class TicketBackend(ABC):
 
     @abstractmethod
     def history(self, ticket_id: str) -> list[dict]:
-        """Comments and activity, oldest first: {at, by, by_id, kind, text}."""
+        """Comments and activity, oldest first: {at, by, by_id, kind, text}; by_id is None for someone outside the tracker."""
 
     @abstractmethod
     def relations(self, ticket_id: str) -> list[dict]:
