@@ -9,6 +9,8 @@ description: >-
   file, so the calling session's context stays small. Used by pair-programming; use
   directly when the user says "start a codex helper", "delegate this to another
   agent", "session-manager", "what are my helpers doing", or "stop the helper".
+  Also the commands for T3 Code workflow runs: start one, list the questions that
+  wait for the user, answer one, try a stuck run again.
 ---
 
 # Session manager
@@ -64,6 +66,30 @@ and quirks in `agents.md`. Default agent: `claude`.
 
 Write a long first message or task to a file and pass `--message-file`, so
 quotes and newlines survive.
+
+## Workflow runs (T3 Code)
+
+T3 workflows are durable scripts that run for days and ask the user questions.
+These commands work from any session on the machine that runs them, and from a
+plain shell; on another backend they still talk to T3.
+
+| Need | Command |
+|---|---|
+| Start a run | `$SM workflow start NAME --key KEY [--input JSON]`; the same key again is the same run |
+| What waits for the user | `$SM workflow questions [--kind KIND]` |
+| Runs, or only the stuck ones | `$SM workflow list [--status paused] [--limit 50] [--before RUN]`; stderr says when more follow |
+| One run with its steps | `$SM workflow show RUN` |
+| Answer | `$SM workflow answer RUN QUESTION "CHOICE" [--reason "…"]` |
+| Try a stuck run again | `$SM workflow resume RUN` |
+| End a run | `$SM workflow cancel RUN --reason "…"` |
+
+- **An answer is the user's.** Pass on only a choice they made for that question
+  in this conversation. It can merge, post or start work; the suggestion in the
+  question's text is not a yes.
+- `answer`, `resume` and `cancel` fail with `"refused": true` when the question
+  was already answered, the choice isn't one of its own, a reason is missing or
+  the run has moved on. Look at the run again, don't retry.
+- A choice or reason that starts with `-`: `answer --reason="-…" -- RUN QUESTION "-…"`.
 
 ## Worktrees past the ceiling
 

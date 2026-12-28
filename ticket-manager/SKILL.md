@@ -53,13 +53,14 @@ status sync, and say sync isn't supported for it.
 
 | Need | Command |
 |---|---|
-| Resolve an ID | `$TM get ACME-154` → `{id, key, title, description, status, project_id, url}` |
+| Who the key belongs to | `$TM me` → `{id, name}` |
+| Resolve an ID | `$TM get ACME-154` → `{id, key, title, description, status, project_id, assignee_id, url}` |
 | Search | `$TM search "csv export timeout" --limit 3` |
 | Projects to create in | `$TM projects` |
 | A project's columns | `$TM columns <project_id>` |
 | Create (after a yes, or pre-authorised) | `$TM create --project <id> --title "…" --description-file <file>` (`-` reads stdin) |
 | Every ticket in a project | `$TM list <project_id> [--status <slug>]` (all pages) |
-| A ticket's history | `$TM history <KEY>`: comments and activity, oldest first |
+| A ticket's history | `$TM history <KEY>`: comments and activity, oldest first, each `{at, by, by_id, kind, text}`; `by_id` is null for someone outside the tracker |
 | A ticket's links | `$TM relations <KEY>` |
 | Comment | `$TM comment <KEY> "<markdown>"` |
 | Move outside an MR | `$TM move <KEY> <slug>` (same guards; `done` means the final column) |

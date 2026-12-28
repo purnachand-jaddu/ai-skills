@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 from unittest import mock
 
@@ -83,6 +84,9 @@ class FakeBackend(TicketBackend):
                        "url": "https://t/ACME-154"}
         self.cols = columns
         self.moves, self.comments = [], []
+
+    def me(self):
+        return {"id": "u1", "name": "sam"}
 
     def get(self, key):
         return dict(self.ticket)
@@ -295,9 +299,49 @@ class KaneoTest(unittest.TestCase):
         self.assertIn("page=2", self.calls[1][1])
 
     def test_history_merges_comments_and_activity_oldest_first(self):
-        b = self.backend([(200, {}, json.dumps([{"createdAt": "2026-11-02", "content": "c", "userName": "sam"}])),
-                          (200, {}, json.dumps([{"createdAt": "2026-11-01", "type": "status_changed", "content": "a"}]))])
+        b = self.backend([(200, {}, json.dumps([{"id": "c1", "createdAt": "2026-11-02", "content": "c", "user": {"name": "sam"}}])),
+                          (200, {}, json.dumps([{"id": "a1", "createdAt": "2026-11-01", "type": "status_changed", "content": "a"}]))])
         self.assertEqual([e["kind"] for e in b.history("t1")], ["status_changed", "comment"])
+
+    def test_whose_ticket_it_is_and_who_wrote_what_can_be_told_apart(self):
+        b = self.backend([(200, {}, json.dumps({"id": "u1", "name": "sam", "role": "user"})),
+                          (200, {}, json.dumps({"id": "t1", "title": "x", "status": "to-do", "assigneeId": "u1"})),
+                          (200, {}, json.dumps([{"id": "c1", "createdAt": "2026-11-02", "content": "c", "user": {"name": "sam"}, "userId": "u1"}])),
+                          (200, {}, json.dumps([{"id": "a1", "createdAt": "2026-11-01", "type": "created", "userId": "u2"}]))])
+        self.assertEqual(cli.dispatch(cli.parse_args(["me"]), b), {"id": "u1", "name": "sam"})
+        self.assertEqual(self.calls[0][1], "https://kaneo.example/api/user/me")
+        self.assertEqual(b.get("acme-154")["assignee_id"], "u1")
+        self.assertEqual([(e["by"], e["by_id"]) for e in b.history("t1")], [("u2", "u2"), ("sam", "u1")])
+
+    def history(self, comments, activity):
+        b = self.backend([(200, {}, json.dumps(comments)), (200, {}, json.dumps(activity))])
+        return [(e["kind"], e["by"], e["by_id"], e["text"]) for e in b.history("t1")]
+
+    def test_a_comment_kaneo_also_reports_as_activity_is_listed_once(self):
+        said = {"id": "c1", "createdAt": "2026-11-02", "content": "c", "userId": "u1"}
+        self.assertEqual(self.history([{**said, "user": {"name": "sam"}}], [{**said, "type": "comment"}]),
+                         [("comment", "sam", "u1", "c")])
+
+    def test_a_comment_from_outside_is_kept_and_is_nobodys_in_the_tracker(self):
+        imported = {"id": "c1", "createdAt": "2026-11-02", "content": "old", "userId": "u1"}
+        synced = {"id": "c2", "createdAt": "2026-11-03", "content": "new", "userId": None, "externalUserName": "kim", "type": "comment"}
+        self.assertEqual(self.history([{**imported, "user": {"name": "sam"}}],
+                                      [{**imported, "type": "comment", "externalUserName": "alex"}, synced]),
+                         [("comment", "alex", None, "old"), ("comment", "kim", None, "new")])
+
+    def test_an_outside_comment_older_than_a_hundred_changes_is_still_told_apart(self):
+        old = {"id": "c1", "createdAt": "2026-01-01", "content": "old", "userId": "u1"}
+        synced = {"id": "c2", "createdAt": "2026-01-02", "content": "synced", "userId": None, "externalUserName": "kim", "type": "comment"}
+        moves = [{"id": f"a{n}", "createdAt": "2026-11-01", "type": "status_changed", "userId": "u1"} for n in range(100)]
+        activity = [*moves, synced, {**old, "type": "comment", "externalUserName": "alex"}]  # newest first
+
+        def transport(method, url, headers, body):
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            rows = [{**old, "user": {"name": "sam"}}] if "/comment/" in url else activity[:int(query["limit"][0]) if "limit" in query else None]
+            return 200, {}, json.dumps(rows)
+
+        b = KaneoBackend("https://kaneo.example/api", "ws1", "eng", key=lambda: "k", transport=transport)
+        self.assertEqual([(e["by"], e["by_id"]) for e in b.history("t1")][:2], [("alex", None), ("kim", None)])
 
     def test_rate_limit_says_when_to_retry(self):
         b = self.backend([(429, {"Retry-After": "42"}, "{}")])

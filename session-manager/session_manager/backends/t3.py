@@ -1,6 +1,8 @@
 import json
 import os
+import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -11,20 +13,33 @@ REGISTRY = Path.home() / ".agent-sessions" / ".t3-helpers.json"
 WORKING = {"preparing", "queued", "starting", "running"}
 NEWS = {"blocked", "failed", "interrupted", "cancelled"}
 POLL_SECONDS = 5
+COMMAND_SECONDS = 120
 
 
 def cli_path() -> str:
-    return os.environ.get("T3CODE_CLI_PATH") or str(Path.home() / ".t3" / "bin" / "t3")
+    own = Path.home() / ".t3" / "bin" / "t3"
+    return os.environ.get("T3CODE_CLI_PATH") or (not own.exists() and shutil.which("t3")) or str(own)
 
 
-def run(args: list[str], want_json: bool = True):
-    """Run a t3 command; JSON in, SessionError with its output on failure."""
-    proc = subprocess.run([cli_path(), *args], capture_output=True, text=True)
+def run(args: list[str], want_json: bool = True, notes: bool = False):
+    """Run a t3 command; JSON in, SessionError with its output on failure. `notes` shows what it says on stderr."""
+    name = f"t3 {' '.join(args[:2])}"
+    try:
+        proc = subprocess.run([cli_path(), *args], capture_output=True, text=True, timeout=COMMAND_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise SessionError(f"{name} gave no answer in {COMMAND_SECONDS} s; it may still have gone through") from None
+    except OSError as err:
+        raise SessionError(f"{name} could not run: {err}") from None
     if proc.returncode != 0:
-        raise SessionError(f"t3 {' '.join(args[:2])} failed ({proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}")
+        raise SessionError(f"{name} failed ({proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}")
+    if notes:
+        print(proc.stderr, end="", file=sys.stderr)
     if not want_json:
         return proc.stdout
-    return json.loads(proc.stdout) if proc.stdout.strip() else {}
+    try:
+        return json.loads(proc.stdout) if proc.stdout.strip() else {}
+    except ValueError:
+        raise SessionError(f"{name} printed something that is not JSON: {proc.stdout.strip()[:200]}") from None
 
 
 def state_of(thread: dict) -> str:
