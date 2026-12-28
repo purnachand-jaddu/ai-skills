@@ -26,7 +26,7 @@ def show(run_id: str, run=t3) -> dict:
 
 def questions(kind: str | None = None, run=t3) -> list[dict]:
     """The questions that wait for the user."""
-    return run(["workflow", "questions", *(["--kind", kind] if kind else []), "--json"])
+    return run(["workflow", "questions", *([f"--kind={kind}"] if kind else []), "--json"])
 
 
 def answer(run_id: str, question: str, choice: str, reason: str, run=t3) -> dict:
@@ -58,7 +58,7 @@ def resume(run_id: str, run=t3) -> dict:
 
 def cancel(run_id: str, reason: str, run=t3) -> dict:
     # t3 also exits 0 when the run had already ended.
-    status = run(["workflow", "cancel", run_id, "--reason", reason, "--json"])["run"]["status"]
+    status = run(["workflow", "cancel", run_id, f"--reason={reason}", "--json"])["run"]["status"]
     if status != "cancelled":
         raise Refused(f"run {run_id} is {status}, nothing to cancel")
     return {"run": run_id, "status": status}

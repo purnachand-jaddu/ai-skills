@@ -83,12 +83,12 @@ class RunTest(unittest.TestCase):
     def test_the_command_line_passes_everything_on(self):
         fake = FakeT3(after="cancelled")
         for argv in (["start", "tidy", "--key", "k1", "--input", '{"a": 1}'], ["list", "--status", "paused", "--limit", "5", "--before", "r0"],
-                     ["questions", "--kind", "ready"], ["cancel", "r1", "--reason", "old"]):
+                     ["questions", "--kind", "ready"], ["cancel", "r1", "--reason=-old"]):
             workflows.dispatch(cli.parse_args(["workflow", *argv]), fake)
         self.assertEqual(fake.calls, [["workflow", "start", "tidy", "--key", "k1", "--input", '{"a": 1}', "--json"],
                                       ["workflow", "list", "--limit", "5", "--status", "paused", "--before", "r0", "--json"],
-                                      ["workflow", "questions", "--kind", "ready", "--json"],
-                                      ["workflow", "cancel", "r1", "--reason", "old", "--json"]])
+                                      ["workflow", "questions", "--kind=ready", "--json"],
+                                      ["workflow", "cancel", "r1", "--reason=-old", "--json"]])
 
     def test_a_refusal_can_be_told_from_a_failure_and_needs_no_session(self):
         def main(error):
