@@ -34,7 +34,7 @@ Run `scripts/detect-forge.sh` from the repo; it prints the forge (`github`, `git
 
 If nothing works (no CLI, no token, unknown host), ask the user to paste the comments and continue from the branch alone.
 
-In T3 Code, once the PR is known, rename this thread to its reference and a few words from its title, e.g. `!1697 Sensitive-data Protect tag` or `#12 Retry webhook delivery`: `t3_thread_update` with `action: rename` and that `title`. Skip it when the title already starts with the reference, or without the thread tools.
+In T3 Code, once the PR is known, rename this thread to its reference and a few words from its title, e.g. `!1697 Sensitive-data Protect tag` or `#12 Retry webhook delivery`: `t3_thread_update` with `action: rename` and that `title`. Skip it when this thread's current title already starts with the reference and a space, or without the thread tools.
 
 ## 2. Snapshot everything into a workspace
 
